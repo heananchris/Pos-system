@@ -1,0 +1,802 @@
+import { useState, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
+import { productAPI, categoryAPI } from "../../services/api";
+import toast from "react-hot-toast";
+import * as XLSX from "xlsx";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
+import {
+  Search,
+  Plus,
+  Edit,
+  Trash2,
+  Package,
+  X,
+  Camera,
+  Eye,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  Filter,
+  LayoutGrid,
+  FileSpreadsheet,
+  FileText,
+} from "lucide-react";
+import { formatCurrency, formatKHR, EXCHANGE_RATE } from "../../utils/helpers";
+
+const exportToExcel = (data, filename) => {
+  const ws = XLSX.utils.json_to_sheet(data);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Products");
+  XLSX.writeFile(wb, `${filename}.xlsx`);
+};
+
+const exportToPDF = (data, filename, title) => {
+  const doc = new jsPDF();
+  doc.text(title, 14, 15);
+  autoTable(doc, {
+    head: [Object.keys(data[0] || {})],
+    body: data.map((row) => Object.values(row)),
+    startY: 25,
+    styles: { fontSize: 8 },
+    headStyles: { fillColor: [59, 130, 246] },
+  });
+  doc.save(`${filename}.pdf`);
+};
+
+export default function Products() {
+  const [products, setProducts] = useState([]);
+  const [filteredProducts, setFilteredProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [skuFilter, setSkuFilter] = useState("");
+  const [sortBy, setSortBy] = useState("name");
+  const [sortOrder, setSortOrder] = useState("asc");
+  const [showModal, setShowModal] = useState(false);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [imagePreview, setImagePreview] = useState(null);
+  const [hoveredImage, setHoveredImage] = useState(null);
+  const fileInputRef = useRef(null);
+  const { t } = useTranslation();
+  const [formData, setFormData] = useState({
+    name: "",
+    sku: "",
+    barcode: "",
+    category: "",
+    unit: "",
+    size: "",
+    price: "",
+    cost: "",
+    minStock: 300,
+    isActive: true,
+    image: "",
+  });
+
+  const UNITS = ["支", "片", "张", "个", "对", "套"];
+
+  const prepareExportData = () => {
+    return filteredProducts.map((p, index) => ({
+      "#": index + 1,
+      SKU: p.sku || "-",
+      Name: p.name,
+      Category: p.category?.name || "-",
+      Unit: p.unit || "-",
+      Size: p.size || "-",
+      "Price ($)": p.price,
+      "Cost ($)": p.cost || 0,
+      Stock: p.stock,
+      "Min Stock": p.minStock || 10,
+      Status: p.stock < (p.minStock || 300) ? "Low Stock" : "OK",
+    }));
+  };
+
+  const handleExportExcel = () => {
+    const data = prepareExportData();
+    exportToExcel(data, `products_${new Date().toISOString().split("T")[0]}`);
+    toast.success("Exported to Excel successfully");
+  };
+
+  const handleExportPDF = () => {
+    const data = prepareExportData();
+    exportToPDF(
+      data,
+      `products_${new Date().toISOString().split("T")[0]}`,
+      "Products Report",
+    );
+    toast.success("Exported to PDF successfully");
+  };
+
+  useEffect(() => {
+    fetchProducts();
+    fetchCategories();
+  }, []);
+
+  const fetchProducts = async () => {
+    try {
+      const res = await productAPI.getAll();
+      const fetchedProducts = res.data.products || [];
+      setProducts(fetchedProducts);
+      applyFiltersAndSort(
+        fetchedProducts,
+        skuFilter,
+        sortBy,
+        sortOrder,
+        categoryFilter,
+      );
+    } catch (error) {
+      toast.error("Failed to fetch products");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const applyFiltersAndSort = (productList, sku, sort, order, category) => {
+    let result = [...productList];
+
+    if (sku) {
+      result = result.filter((p) =>
+        p.sku?.toLowerCase().includes(sku.toLowerCase()),
+      );
+    }
+
+    if (category) {
+      result = result.filter((p) => p.category?._id === category);
+    }
+
+    result.sort((a, b) => {
+      let valA = a[sort] || "";
+      let valB = b[sort] || "";
+
+      if (typeof valA === "string") {
+        valA = valA.toLowerCase();
+        valB = valB.toLowerCase();
+      }
+
+      if (valA < valB) return order === "asc" ? -1 : 1;
+      if (valA > valB) return order === "asc" ? 1 : -1;
+      return 0;
+    });
+
+    setFilteredProducts(result);
+  };
+
+  const handleSkuFilter = (value) => {
+    setSkuFilter(value);
+    applyFiltersAndSort(products, value, sortBy, sortOrder, categoryFilter);
+  };
+
+  const handleCategoryFilter = (value) => {
+    setCategoryFilter(value);
+    applyFiltersAndSort(products, skuFilter, sortBy, sortOrder, value);
+  };
+
+  const handleSort = (column) => {
+    const newOrder = sortBy === column && sortOrder === "asc" ? "desc" : "asc";
+    setSortBy(column);
+    setSortOrder(newOrder);
+    applyFiltersAndSort(products, skuFilter, column, newOrder, categoryFilter);
+  };
+
+  const fetchCategories = async () => {
+    try {
+      const res = await categoryAPI.getAll();
+      setCategories(res.data.categories || []);
+    } catch (error) {
+      toast.error("Failed to fetch categories");
+    }
+  };
+
+  const openModal = (product = null) => {
+    if (product) {
+      setEditingProduct(product);
+      setFormData({
+        name: product.name,
+        sku: product.sku || "",
+        barcode: product.barcode || "",
+        category: product.category?._id || "",
+        unit: product.unit || "",
+        size: product.size || "",
+        price: product.price,
+        cost: product.cost || 0,
+        minStock: product.minStock || 10,
+        isActive: product.isActive,
+        image: product.image || "",
+      });
+      setImagePreview(product.image || null);
+    } else {
+      setEditingProduct(null);
+      setFormData({
+        name: "",
+        sku: "",
+        barcode: "",
+        category: "",
+        unit: "",
+        size: "",
+        price: "",
+        cost: "",
+        minStock: 10,
+        isActive: true,
+        image: "",
+      });
+      setImagePreview(null);
+    }
+    setShowModal(true);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      if (editingProduct) {
+        await productAPI.update(editingProduct._id, formData);
+        toast.success("Product updated successfully");
+      } else {
+        await productAPI.create(formData);
+        toast.success("Product created successfully");
+      }
+      setShowModal(false);
+      fetchProducts();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to save product");
+    }
+  };
+
+  const handleDelete = async (id) => {
+    if (!confirm("Are you sure you want to delete this product?")) return;
+    try {
+      await productAPI.delete(id);
+      toast.success("Product deleted successfully");
+      fetchProducts();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to delete product");
+    }
+  };
+
+  const handleImageChange = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (file.size > 500 * 1024) {
+        toast.error("Image size must be less than 500KB");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setFormData({ ...formData, image: reader.result });
+        setImagePreview(reader.result);
+      };
+      reader.onerror = () => {
+        toast.error("Failed to read image file");
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleImageRemove = () => {
+    setFormData({ ...formData, image: "" });
+    setImagePreview(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
+  const handleImageHover = (image) => {
+    if (image) {
+      setHoveredImage(image);
+    }
+  };
+
+  const handleImageLeave = () => {
+    setHoveredImage(null);
+  };
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-2xl font-bold text-gray-800">
+          {t("products.title")}
+        </h1>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleExportExcel}
+            className="flex items-center gap-2 px-3 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-medium text-sm"
+          >
+            <FileSpreadsheet size={18} /> {t("products.excel")}
+          </button>
+          <button
+            onClick={handleExportPDF}
+            className="flex items-center gap-2 px-3 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium text-sm"
+          >
+            <FileText size={18} /> {t("products.pdf")}
+          </button>
+          <button
+            onClick={() => openModal()}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium"
+          >
+            <Plus size={20} /> {t("products.addProduct")}
+          </button>
+        </div>
+      </div>
+
+      <div className="mb-4 flex gap-3">
+        <div className="relative flex-1">
+          <LayoutGrid
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+            size={20}
+          />
+          <select
+            value={categoryFilter}
+            onChange={(e) => handleCategoryFilter(e.target.value)}
+            className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white"
+          >
+            <option value="">{t("products.allCategories")}</option>
+            {categories.map((cat) => (
+              <option key={cat._id} value={cat._id}>
+                {cat.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="relative w-64">
+          <Filter
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+            size={20}
+          />
+          <input
+            type="text"
+            value={skuFilter}
+            onChange={(e) => handleSkuFilter(e.target.value)}
+            placeholder={t("products.filterSku")}
+            className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+          />
+        </div>
+        <button
+          onClick={() => handleSort("sku")}
+          className={`px-4 py-2 border rounded-lg flex items-center gap-2 transition-colors ${
+            sortBy === "sku"
+              ? "bg-blue-50 border-blue-300 text-blue-600"
+              : "border-gray-300 hover:bg-gray-50"
+          }`}
+        >
+          SKU
+          {sortBy === "sku" ? (
+            sortOrder === "asc" ? (
+              <ArrowUp size={16} />
+            ) : (
+              <ArrowDown size={16} />
+            )
+          ) : (
+            <ArrowUpDown size={16} className="text-gray-400" />
+          )}
+        </button>
+        <button
+          onClick={() => handleSort("name")}
+          className={`px-4 py-2 border rounded-lg flex items-center gap-2 transition-colors ${
+            sortBy === "name"
+              ? "bg-blue-50 border-blue-300 text-blue-600"
+              : "border-gray-300 hover:bg-gray-50"
+          }`}
+        >
+          {t("products.name")}
+          {sortBy === "name" ? (
+            sortOrder === "asc" ? (
+              <ArrowUp size={16} />
+            ) : (
+              <ArrowDown size={16} />
+            )
+          ) : (
+            <ArrowUpDown size={16} className="text-gray-400" />
+          )}
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="text-center py-12">{t("products.loading")}</div>
+      ) : (
+        <div className="bg-white rounded-xl shadow overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-gray-600">
+                    {t("products.title")}
+                  </th>
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-gray-600">
+                    {t("products.sku")}
+                  </th>
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-gray-600">
+                    {t("products.category")}
+                  </th>
+                  <th className="px-4 py-3 text-center text-sm font-semibold text-gray-600">
+                    {t("products.unit")}
+                  </th>
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-gray-600">
+                    {t("products.size")}
+                  </th>
+                  <th className="px-4 py-3 text-right text-sm font-semibold text-gray-600">
+                    {t("products.price")}
+                  </th>
+                  <th className="px-4 py-3 text-right text-sm font-semibold text-gray-600">
+                    {t("products.stock")}
+                  </th>
+                  <th className="px-4 py-3 text-center text-sm font-semibold text-gray-600">
+                    {t("products.minStock")}
+                  </th>
+                  <th className="px-4 py-3 text-center text-sm font-semibold text-gray-600">
+                    {t("products.status")}
+                  </th>
+                  <th className="px-4 py-3 text-center text-sm font-semibold text-gray-600">
+                    {t("products.actions")}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {filteredProducts.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan="10"
+                      className="px-4 py-8 text-center text-gray-500"
+                    >
+                      {t("products.noProducts")}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredProducts.map((product) => (
+                    <tr key={product._id} className="hover:bg-gray-50">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <div
+                            onMouseEnter={() => handleImageHover(product.image)}
+                            onMouseLeave={handleImageLeave}
+                            className={`w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden cursor-pointer hover:ring-2 hover:ring-blue-400 transition-all ${product.image ? "" : "cursor-default"}`}
+                          >
+                            {product.image ? (
+                              <img
+                                src={product.image}
+                                alt=""
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Package className="text-gray-400" size={24} />
+                            )}
+                          </div>
+                          <span className="font-medium text-gray-800">
+                            {product.name}
+                          </span>
+                          {product.image && (
+                            <Eye
+                              size={16}
+                              className="text-gray-400"
+                              title="Hover to preview"
+                            />
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-gray-600">
+                        {product.sku || "-"}
+                      </td>
+                      <td className="px-4 py-3 text-gray-600">
+                        {product.category?.name || "-"}
+                      </td>
+                      <td className="px-4 py-3 text-center text-gray-600">
+                        {product.unit || "-"}
+                      </td>
+                      <td className="px-4 py-3 text-gray-600">
+                        {product.size || "-"}
+                      </td>
+                      <td className="px-4 py-3 text-right font-medium">
+                        {formatCurrency(product.price)}
+                        <span className="text-xs text-gray-400 ml-1">
+                          ({formatKHR(product.price * EXCHANGE_RATE)})
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <span
+                          className={`font-medium ${product.stock < (product.minStock || 300) ? "text-red-500 font-bold" : ""}`}
+                        >
+                          {product.stock}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center text-gray-500">
+                        {product.minStock || 10}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span
+                          className={`px-2 py-1 rounded-full text-xs ${
+                            product.stock < (product.minStock || 300)
+                              ? "bg-red-100 text-red-700 font-semibold"
+                              : "bg-green-100 text-green-700"
+                          }`}
+                        >
+                          {product.stock < (product.minStock || 300)
+                            ? t("products.low")
+                            : t("products.ok")}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <div className="flex items-center justify-center gap-2">
+                          <button
+                            onClick={() => openModal(product)}
+                            className="p-1 hover:bg-gray-100 rounded"
+                          >
+                            <Edit size={18} className="text-gray-600" />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(product._id)}
+                            className="p-1 hover:bg-red-50 rounded"
+                          >
+                            <Trash2 size={18} className="text-red-500" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {showModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
+              <h2 className="text-xl font-semibold text-gray-800">
+                {editingProduct
+                  ? t("products.editProduct")
+                  : t("products.addProduct")}
+              </h2>
+              <button
+                onClick={() => setShowModal(false)}
+                className="p-1 hover:bg-gray-100 rounded"
+              >
+                <X size={24} />
+              </button>
+            </div>
+            <div className="flex gap-6 p-6">
+              <div className="flex-1 space-y-4">
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      {t("products.name")} *
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.name}
+                      onChange={(e) =>
+                        setFormData({ ...formData, name: e.target.value })
+                      }
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                      required
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        SKU
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.sku}
+                        onChange={(e) =>
+                          setFormData({ ...formData, sku: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        Barcode
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.barcode}
+                        onChange={(e) =>
+                          setFormData({ ...formData, barcode: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      {t("products.category")}
+                    </label>
+                    <select
+                      value={formData.category}
+                      onChange={(e) =>
+                        setFormData({ ...formData, category: e.target.value })
+                      }
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                    >
+                      <option value="">{t("products.selectCategory")}</option>
+                      {categories.map((cat) => (
+                        <option key={cat._id} value={cat._id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        Unit
+                      </label>
+                      <select
+                        value={formData.unit}
+                        onChange={(e) =>
+                          setFormData({ ...formData, unit: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                      >
+                        <option value="">{t("products.selectUnit")}</option>
+                        {UNITS.map((u) => (
+                          <option key={u} value={u}>
+                            {u}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        {t("products.size")}
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.size}
+                        onChange={(e) =>
+                          setFormData({ ...formData, size: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                        placeholder="S, M, L, XL"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        {t("products.price")} *
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={formData.price}
+                        onChange={(e) =>
+                          setFormData({ ...formData, price: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        {t("products.cost")}
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={formData.cost}
+                        onChange={(e) =>
+                          setFormData({ ...formData, cost: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        {t("products.minStock")}
+                      </label>
+                      <input
+                        type="number"
+                        value={formData.minStock}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            minStock: parseInt(e.target.value) || 0,
+                          })
+                        }
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+                    <div className="flex items-center h-full pt-6">
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={formData.isActive}
+                          onChange={(e) =>
+                            setFormData({
+                              ...formData,
+                              isActive: e.target.checked,
+                            })
+                          }
+                          className="w-5 h-5 text-blue-600 rounded focus:ring-blue-500"
+                        />
+                        <span className="text-sm font-medium text-gray-700">
+                          {t("products.active")}
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+                  <div className="flex gap-3 pt-4 border-t border-gray-200">
+                    <button
+                      type="button"
+                      onClick={() => setShowModal(false)}
+                      className="flex-1 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 font-medium"
+                    >
+                      {t("products.cancel")}
+                    </button>
+                    <button
+                      type="submit"
+                      className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium"
+                    >
+                      {editingProduct
+                        ? t("products.update")
+                        : t("products.create")}
+                    </button>
+                  </div>
+                </form>
+              </div>
+              <div className="w-64 space-y-4">
+                <div
+                  onClick={() => fileInputRef.current?.click()}
+                  className="border-2 border-dashed border-gray-300 rounded-xl flex flex-col items-center justify-center cursor-pointer hover:border-blue-500 hover:bg-gray-50 transition-colors aspect-square"
+                >
+                  {imagePreview ? (
+                    <div className="relative w-23 h-23">
+                      <img
+                        src={imagePreview}
+                        alt="Preview"
+                        className="w-full h-full object-cover rounded-xl"
+                      />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleImageRemove();
+                        }}
+                        className="absolute -top-2 -right-2 w-8 h-8 bg-red-500 text-white rounded-full flex items-center justify-center shadow-lg"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <Camera className="text-gray-400 mb-2" size={48} />
+                      <span className="text-sm text-gray-500">
+                        {t("products.addPhoto")}
+                      </span>
+                      <span className="text-xs text-gray-400 mt-1">
+                        {t("products.photoHint")}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleImageChange}
+                  accept="image/*"
+                  className="hidden"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {hoveredImage && (
+        <div className=" text-center fixed top-1/4 left-1/2 -translate-x-1/2 pointer-events-none z-50">
+          <div className="bg-white rounded-lg shadow-2xl border border-gray-200 p-2">
+            <img
+              src={hoveredImage}
+              alt="Preview"
+              className="w-264 h-264 object-cover rounded-lg"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

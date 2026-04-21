@@ -1,0 +1,21 @@
+
+> smartpos-client@1.0.0 dev
+> vite
+
+
+  VITE v5.4.21  ready in 122 ms
+
+  ➜  Local:   http://localhost:3000/
+  ➜  Network: http://192.168.1.4:3000/
+3:22:29 PM [vite] http proxy error: /api/auth/pin-login
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1142:49)
+    at afterConnectMultiple (node:net:1723:7)
+3:22:29 PM [vite] http proxy error: /api/auth/pin-login
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1142:49)
+    at afterConnectMultiple (node:net:1723:7)
+3:22:29 PM [vite] http proxy error: /api/auth/pin-login
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1142:49)
+    at afterConnectMultiple (node:net:1723:7)
