@@ -1,0 +1,10 @@
+{
+  "$schema": "https://railway.app/railway.json",
+  "build": {
+    "builder": "NIXPACKS_BUILDER"
+  },
+  "deploy": {
+    "numreplicas": 1,
+    "restart": "always"
+  }
+}
