@@ -64,6 +64,8 @@ export const stockAPI = {
   stockOut: (data) => API.post('/stock/out', data),
   getInHistory: (params) => API.get('/stock/in-history', { params }),
   getOutHistory: (params) => API.get('/stock/out-history', { params }),
+  getOutByInvoice: (invoiceNumber) => API.get(`/stock/out/invoice/${invoiceNumber}`),
+  getInByInvoice: (invoiceNumber) => API.get(`/stock/in/invoice/${invoiceNumber}`),
 };
 
 export const salesAPI = {
@@ -88,8 +90,11 @@ export const reportAPI = {
 
 export const customerAPI = {
   getAll: (params) => API.get('/customers', { params }),
+  getById: (id) => API.get(`/customers/${id}`),
   getByPhone: (phone) => API.get(`/customers/phone/${phone}`),
   create: (data) => API.post('/customers', data),
+  update: (id, data) => API.put(`/customers/${id}`, data),
+  delete: (id) => API.delete(`/customers/${id}`),
   findOrCreate: (data) => API.post('/customers/find-or-create', data),
 };
 

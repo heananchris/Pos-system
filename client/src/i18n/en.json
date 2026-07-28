@@ -1,7 +1,9 @@
 {
   "header": {
     "welcome": "Welcome back",
-    "toggleLanguage": "Toggle Language"
+    "toggleLanguage": "Toggle Language",
+    "lightMode": "Light Mode",
+    "darkMode": "Dark Mode"
   },
   "sidebar": {
     "subtitle": "Point of Sale",

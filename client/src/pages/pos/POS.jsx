@@ -489,7 +489,7 @@ export default function POS() {
             <div className="flex items-center gap-2">
               <User size={16} className="text-blue-600" />
               <span className="text-sm text-gray-600">Cashier:</span>
-              <span className="font-semibold text-blue-700">{saleUser?.name || user?.name || t('pos.select')}</span>
+              <span className="font-semibold text-blue-700">{saleUser?.username || user?.username || t('pos.select')}</span>
             </div>
             <span className="text-blue-400">{showSaleSelect ? '▲' : '▼'}</span>
           </button>
@@ -503,7 +503,7 @@ export default function POS() {
                     saleUser?.id === u.id ? 'bg-blue-50 text-blue-700' : 'text-gray-700'
                   }`}
                 >
-                  <span className="font-medium">{u.name}</span>
+                  <span className="font-medium">{u.username}</span>
                   <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded capitalize">{u.role}</span>
                 </button>
               ))}

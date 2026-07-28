@@ -466,7 +466,7 @@ export default function StockReport() {
             <div>
               <p className="text-sm text-gray-500 mb-1">Returns</p>
               <p className="text-2xl font-bold text-orange-600">{summary?.totalReturns || 0}</p>
-              <p className="text-xs text-gray-400">${summary?.totalRefund?.toFixed(2) || '0.00'}</p>
+              <p className="text-xs text-gray-400">{summary?.countReturns || 0} records</p>
             </div>
             <div className="bg-orange-100 p-3 rounded-lg">
               <RotateCcw className="text-orange-600" size={24} />
@@ -547,7 +547,7 @@ export default function StockReport() {
                     <>
                       <th className="px-4 py-3 text-left text-sm font-semibold text-gray-600">Reason</th>
                       <th className="px-4 py-3 text-left text-sm font-semibold text-gray-600">Invoice</th>
-                      <th className="px-4 py-3 text-left text-sm font-semibold text-gray-600">Refund</th>
+                      <th className="px-4 py-3 text-left text-sm font-semibold text-gray-600">Return Ref</th>
                     </>
                   )}
                   <th className="px-4 py-3 text-left text-sm font-semibold text-gray-600">User</th>
@@ -579,12 +579,12 @@ export default function StockReport() {
                           </div>
                         </td>
                         <td className="px-4 py-3 text-gray-600">
-                          {item.customerName || item.transaction?.customerName || '-'}
+                          {item.customer?.name || '-'}
                         </td>
                         <td className="px-4 py-3 text-gray-600">
                           <div className="flex items-center gap-1">
                             <Phone size={14} />
-                            {item.customerPhone || item.transaction?.customerPhone || '-'}
+                            {item.customer?.phone || '-'}
                           </div>
                         </td>
                       </>
@@ -612,7 +612,7 @@ export default function StockReport() {
                           {item.invoiceNumber || '-'}
                         </td>
                         <td className="px-4 py-3 text-orange-600 font-semibold">
-                          ${item.refundAmount?.toFixed(2) || '0.00'}
+                          {item.returnInvoice || '-'}
                         </td>
                       </>
                     )}

@@ -90,7 +90,7 @@ export default function Register() {
                 maxLength={6}
               />
             </div>
-            <div className="mb-6">
+<div className="mb-6">
               <label className="block text-slate-600 mb-2">Role</label>
               <select
                 value={role}
@@ -98,6 +98,11 @@ export default function Register() {
                 className="input-field"
               >
                 <option value="cashier">Cashier</option>
+                <option value="sale">Sale</option>
+                <option value="warehouse">Warehouse</option>
+                <option value="purchase">Purchase</option>
+                <option value="accounting">Accounting</option>
+                <option value="manager">Manager</option>
                 <option value="admin">Admin</option>
               </select>
             </div>

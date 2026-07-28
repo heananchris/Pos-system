@@ -14,6 +14,7 @@ import salesRoutes from './routes/salesRoutes.js';
 import reportRoutes from './routes/reportRoutes.js';
 import customerRoutes from './routes/customerRoutes.js';
 import returnRoutes from './routes/returnRoutes.js';
+import clientRoutes from './routes/clientRoutes.js';
 
 dotenv.config();
 
@@ -34,6 +35,7 @@ app.use('/api/sales', salesRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/returns', returnRoutes);
+app.use('/api/client', clientRoutes);
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'SmartPOS API is running' });

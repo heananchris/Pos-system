@@ -1,0 +1,21 @@
+import { Router } from 'express';
+import {
+  createStockIn,
+  createStockOut,
+  getStockInHistory,
+  getStockOutHistory,
+  getStockInByInvoice,
+  getStockOutByInvoice,
+} from '../controllers/inventoryController.js';
+import { authenticate, authorize } from '../middleware/auth.js';
+
+const router = Router();
+
+router.post('/in', authenticate, authorize('admin', 'staff'), createStockIn);
+router.post('/out', authenticate, authorize('admin', 'staff'), createStockOut);
+router.get('/in-history', authenticate, getStockInHistory);
+router.get('/out-history', authenticate, getStockOutHistory);
+router.get('/in/invoice/:invoiceNumber', authenticate, getStockInByInvoice);
+router.get('/out/invoice/:invoiceNumber', authenticate, getStockOutByInvoice);
+
+export default router;

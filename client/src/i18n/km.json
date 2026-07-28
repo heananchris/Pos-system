@@ -1,7 +1,9 @@
 {
   "header": {
     "welcome": "ស្វាគមន៍",
-    "toggleLanguage": "ប្តូរភាសា"
+    "toggleLanguage": "ប្តូរភាសា",
+    "lightMode": "ភាពឆ្អិន",
+    "darkMode": "ភាពងងឹត"
   },
   "sidebar": {
     "subtitle": "ប្រព័ន្ធគិតប្រាក់",

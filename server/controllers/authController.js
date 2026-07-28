@@ -84,28 +84,32 @@ export const pinLogin = async (req, res) => {
       return res.status(400).json({ message: 'Please provide PIN' });
     }
 
-    const user = await User.findOne({ isActive: true }).select('+pin');
-
-    if (!user) {
-      return res.status(401).json({ message: 'No active users found' });
+    // Find all active users and check PIN
+    const users = await User.find({ isActive: true }).select('+pin');
+    
+    let matchedUser = null;
+    for (const user of users) {
+      const isMatch = await user.comparePin(pin);
+      if (isMatch) {
+        matchedUser = user;
+        break;
+      }
     }
 
-    const isMatch = await user.comparePin(pin);
-
-    if (!isMatch) {
+    if (!matchedUser) {
       return res.status(401).json({ message: 'Invalid PIN' });
     }
 
-    const token = generateToken(user._id);
+    const token = generateToken(matchedUser._id);
 
     res.json({
       success: true,
       token,
       user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role
+        id: matchedUser._id,
+        name: matchedUser.name,
+        email: matchedUser.email,
+        role: matchedUser.role
       }
     });
   } catch (error) {

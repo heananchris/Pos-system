@@ -4,6 +4,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { getMe, logout } from './store/authSlice';
 
 import Layout from './components/layout/Layout';
+import ClientLayout from './components/client/ClientLayout';
 import Login from './pages/auth/Login';
 import Register from './pages/auth/Register';
 import Dashboard from './pages/Dashboard';
@@ -19,6 +20,9 @@ import StockReport from './pages/reports/StockReport';
 import Returns from './pages/Returns';
 import Staff from './pages/staff/Staff';
 import Customers from './pages/customers/Customers';
+import ClientHome from './pages/client/ClientHome';
+import Catalog from './pages/client/Catalog';
+import ProductDetail from './pages/client/ProductDetail';
 
 const ProtectedRoute = ({ children }) => {
   const { isAuthenticated, isLoading } = useSelector((state) => state.auth);
@@ -94,7 +98,16 @@ const NoSaleRoute = ({ children }) => {
 function App() {
   const dispatch = useDispatch();
   const { isAuthenticated } = useSelector((state) => state.auth);
+  const { darkMode } = useSelector((state) => state.theme);
   const [initializing, setInitializing] = useState(true);
+
+  useEffect(() => {
+    if (darkMode) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [darkMode]);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -149,6 +162,12 @@ function App() {
             <Staff />
           </AdminRoute>
         } />
+      </Route>
+
+      <Route path="/shop" element={<ClientLayout />}>
+        <Route index element={<ClientHome />} />
+        <Route path="catalog" element={<Catalog />} />
+        <Route path="product/:id" element={<ProductDetail />} />
       </Route>
     </Routes>
   );

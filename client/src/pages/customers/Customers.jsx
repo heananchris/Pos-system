@@ -1,23 +1,27 @@
 import { useState, useEffect } from 'react';
-import { customerAPI, salesAPI } from '../../services/api';
+import { customerAPI, salesAPI, authAPI } from '../../services/api';
 import toast from 'react-hot-toast';
-import { Search, Plus, User, Phone, DollarSign, Calendar, X, ChevronDown } from 'lucide-react';
+import { Search, Plus, User, Phone, DollarSign, Calendar, X, ChevronDown, Edit2 } from 'lucide-react';
 import { formatCurrency, formatDateTime } from '../../utils/helpers';
 
 export default function Customers() {
   const [customers, setCustomers] = useState([]);
+  const [staffList, setStaffList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
-  const [formData, setFormData] = useState({ name: '', phone: '' });
+  const [formData, setFormData] = useState({ name: '', phone: '', staffRef: '' });
   const [submitting, setSubmitting] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [customerOrders, setCustomerOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [expandedOrder, setExpandedOrder] = useState(null);
+  const [editingStaff, setEditingStaff] = useState(null);
+  const [editStaffValue, setEditStaffValue] = useState('');
 
   useEffect(() => {
     fetchCustomers();
+    fetchStaff();
   }, []);
 
   const fetchCustomers = async (searchTerm = '') => {
@@ -30,6 +34,15 @@ export default function Customers() {
       toast.error('Failed to fetch customers');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchStaff = async () => {
+    try {
+      const res = await authAPI.getUsers();
+      setStaffList(res.data.users || []);
+    } catch (error) {
+      console.error('Failed to fetch staff');
     }
   };
 
@@ -51,12 +64,24 @@ export default function Customers() {
       await customerAPI.create(formData);
       toast.success('Customer created successfully');
       setShowModal(false);
-      setFormData({ name: '', phone: '' });
+      setFormData({ name: '', phone: '', staffRef: '' });
       fetchCustomers(search);
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to create customer');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleEditStaff = async (customer) => {
+    try {
+      await customerAPI.update(customer._id, { staffRef: editStaffValue });
+      toast.success('Staff reference updated');
+      setEditingStaff(null);
+      setEditStaffValue('');
+      fetchCustomers(search);
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to update staff reference');
     }
   };
 
@@ -78,15 +103,16 @@ export default function Customers() {
     setExpandedOrder(expandedOrder === orderId ? null : orderId);
   };
 
-  const filteredCustomers = customers.filter(c => 
+  const filteredCustomers = customers.filter(c =>
     c.name.toLowerCase().includes(search.toLowerCase()) ||
-    c.phone.includes(search)
+    c.phone.includes(search) ||
+    (c.staffRef && c.staffRef.toLowerCase().includes(search.toLowerCase()))
   );
 
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-gray-800">Clients</h1>
+        <h1 className="text-2xl font-bold text-gray-800 dark:text-white">Clients</h1>
         <button
           onClick={() => setShowModal(true)}
           className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
@@ -103,7 +129,7 @@ export default function Customers() {
             type="text"
             value={search}
             onChange={handleSearch}
-            placeholder="Search by name or phone..."
+            placeholder="Search by name, phone, or staff..."
             className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
           />
         </div>
@@ -118,8 +144,8 @@ export default function Customers() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredCustomers.map(customer => (
-            <div 
-              key={customer._id} 
+            <div
+              key={customer._id}
               className="bg-white rounded-xl shadow p-6 cursor-pointer hover:shadow-lg transition-shadow"
               onClick={() => viewCustomerDetails(customer)}
             >
@@ -135,8 +161,28 @@ export default function Customers() {
                   </div>
                 </div>
               </div>
-              
-              <div className="mt-4 pt-4 border-t border-gray-100 grid grid-cols-2 gap-4">
+
+              {customer.staffRef && (
+                <div className="mt-3 flex items-center gap-1 text-xs">
+                  <span className="text-gray-500">Staff Ref:</span>
+                  <span className="text-blue-600 font-medium">@{customer.staffRef}</span>
+                </div>
+              )}
+
+              <div className="mt-3 pt-3 border-t border-gray-100 flex gap-2">
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditingStaff(customer._id);
+                    setEditStaffValue(customer.staffRef || '');
+                  }}
+                  className="flex items-center gap-1 px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 rounded"
+                >
+                  <Edit2 size={12} /> Edit Staff Ref
+                </button>
+              </div>
+
+              <div className="mt-3 pt-3 border-t border-gray-100 grid grid-cols-2 gap-4">
                 <div>
                   <p className="text-xs text-gray-500">Total Spent</p>
                   <p className="font-semibold text-green-600 flex items-center gap-1">
@@ -149,18 +195,11 @@ export default function Customers() {
                   <p className="font-semibold text-gray-800">{customer.totalTransactions}</p>
                 </div>
               </div>
-              
+
               {customer.lastVisit && (
                 <div className="mt-2 flex items-center gap-1 text-xs text-gray-400">
                   <Calendar size={12} />
                   Last visit: {formatDateTime(customer.lastVisit)}
-                </div>
-              )}
-              
-              {customer.createdBy && (
-                <div className="mt-2 flex items-center gap-1 text-xs text-gray-400">
-                  <User size={12} />
-                  Created by: {customer.createdBy.name || 'Unknown'}
                 </div>
               )}
             </div>
@@ -174,7 +213,7 @@ export default function Customers() {
             <div className="p-6 border-b border-gray-200 flex items-center justify-between">
               <h2 className="text-xl font-semibold text-gray-800">Add Client</h2>
               <button onClick={() => setShowModal(false)} className="p-1 hover:bg-gray-100 rounded">
-                ✕
+                <X size={20} />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
@@ -198,6 +237,19 @@ export default function Customers() {
                   required
                 />
               </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Staff Reference</label>
+                <select
+                  value={formData.staffRef}
+                  onChange={(e) => setFormData({...formData, staffRef: e.target.value})}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                >
+                  <option value="">-- Select staff --</option>
+                  {staffList.map(s => (
+                    <option key={s._id} value={s.username}>{s.username}</option>
+                  ))}
+                </select>
+              </div>
               <div className="flex gap-3 pt-4">
                 <button type="button" onClick={() => setShowModal(false)} className="flex-1 py-3 border border-gray-300 rounded-lg font-medium hover:bg-gray-50">
                   Cancel
@@ -211,6 +263,42 @@ export default function Customers() {
         </div>
       )}
 
+      {editingStaff && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl w-full max-w-sm">
+            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
+              <h2 className="text-xl font-semibold text-gray-800">Edit Staff Reference</h2>
+              <button onClick={() => { setEditingStaff(null); setEditStaffValue(''); }} className="p-1 hover:bg-gray-100 rounded">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Staff Reference</label>
+                <select
+                  value={editStaffValue}
+                  onChange={(e) => setEditStaffValue(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                >
+                  <option value="">-- None --</option>
+                  {staffList.map(s => (
+                    <option key={s._id} value={s.username}>{s.username}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex gap-3 pt-2">
+                <button onClick={() => { setEditingStaff(null); setEditStaffValue(''); }} className="flex-1 py-3 border border-gray-300 rounded-lg font-medium hover:bg-gray-50">
+                  Cancel
+                </button>
+                <button onClick={() => handleEditStaff(staffList.find(c => c._id === editingStaff) || { _id: editingStaff })} className="flex-1 py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700">
+                  Save
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {selectedCustomer && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-xl w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
@@ -220,6 +308,9 @@ export default function Customers() {
                 <p className="text-gray-500 text-sm flex items-center gap-1 mt-1">
                   <Phone size={14} /> {selectedCustomer.phone}
                 </p>
+                {selectedCustomer.staffRef && (
+                  <p className="text-xs text-blue-600 mt-1">Staff Ref: @{selectedCustomer.staffRef}</p>
+                )}
               </div>
               <button onClick={() => { setSelectedCustomer(null); setCustomerOrders([]); }} className="p-1 hover:bg-gray-100 rounded">
                 <X size={24} />
@@ -253,7 +344,7 @@ export default function Customers() {
                 <div className="space-y-3">
                   {customerOrders.map((order) => (
                     <div key={order._id} className="bg-white border border-gray-200 rounded-lg overflow-hidden">
-                      <div 
+                      <div
                         className="p-4 flex items-center justify-between cursor-pointer hover:bg-gray-50"
                         onClick={() => toggleOrderExpand(order._id)}
                       >
@@ -267,8 +358,8 @@ export default function Customers() {
                           <p className="font-bold text-green-600">{formatCurrency(order.total)}</p>
                           <p className="text-xs text-gray-500 capitalize">{order.paymentMethod}</p>
                         </div>
-                        <ChevronDown 
-                          size={20} 
+                        <ChevronDown
+                          size={20}
                           className={`text-gray-400 transition-transform ${expandedOrder === order._id ? 'rotate-180' : ''}`}
                         />
                       </div>

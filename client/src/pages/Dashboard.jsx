@@ -140,7 +140,7 @@ export default function Dashboard() {
     <div>
       {/* <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-800">
-          Welcome, {user?.name}
+          Welcome, {user?.username}
         </h1>
         <p className="text-gray-500">{roleLabels[user?.role] || "Staff"}</p>
       </div> */}

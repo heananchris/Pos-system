@@ -42,6 +42,17 @@ const productSchema = new mongoose.Schema({
   image: {
     type: String
   },
+  images: [{
+    type: String
+  }],
+  description: {
+    type: String,
+    trim: true
+  },
+  specifications: {
+    type: String,
+    trim: true
+  },
   minStock: {
     type: Number,
     default: 300
@@ -49,6 +60,10 @@ const productSchema = new mongoose.Schema({
   isActive: {
     type: Boolean,
     default: true
+  },
+  isApproved: {
+    type: Boolean,
+    default: false
   }
 }, {
   timestamps: true

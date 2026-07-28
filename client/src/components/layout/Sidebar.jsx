@@ -55,7 +55,7 @@ export default function Sidebar({ isOpen, setIsOpen }) {
       )}
       
       <aside className={`
-        fixed top-0 left-0 z-50 h-full w-64 bg-slate-900 text-white
+        fixed top-0 left-0 z-50 h-full w-64 bg-slate-900 dark:bg-slate-950 text-white
         transform transition-transform duration-300 ease-in-out
         ${isOpen ? 'translate-x-0' : '-translate-x-full'}
         lg:translate-x-0
@@ -88,7 +88,7 @@ export default function Sidebar({ isOpen, setIsOpen }) {
         <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-slate-700">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm font-medium">{user?.name}</p>
+              <p className="text-sm font-medium">{user?.username}</p>
               <p className="text-xs text-slate-400">{t(`sidebar.roles.${user?.role}`)}</p>
             </div>
             <button

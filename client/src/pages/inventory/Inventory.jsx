@@ -37,8 +37,8 @@ export default function Inventory() {
   };
 
   const filteredInventory = inventory.filter(item => 
-    item.name.toLowerCase().includes(search.toLowerCase()) ||
-    item.sku?.toLowerCase().includes(search.toLowerCase())
+    (item.name || '').toLowerCase().includes(search.toLowerCase()) ||
+    (item.sku || '').toLowerCase().includes(search.toLowerCase())
   );
 
   return (
@@ -86,7 +86,7 @@ export default function Inventory() {
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {filteredInventory.map(item => (
-                  <tr key={item.product} className="hover:bg-gray-50">
+                  <tr key={item._id} className="hover:bg-gray-50">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
                         <div 
