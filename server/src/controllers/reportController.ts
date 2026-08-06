@@ -59,9 +59,10 @@ export const getStockReport = async (req: Request, res: Response): Promise<void>
     
     const matchStage: Record<string, unknown> = {};
     if (startDate || endDate) {
-      matchStage.createdAt = {};
-      if (startDate) matchStage.createdAt.$gte = new Date(startDate as string);
-      if (endDate) matchStage.createdAt.$lte = new Date(endDate as string);
+      const createdAtFilter: Record<string, unknown> = {};
+      if (startDate) createdAtFilter.$gte = new Date(startDate as string);
+      if (endDate) createdAtFilter.$lte = new Date(endDate as string);
+      matchStage.createdAt = createdAtFilter;
     }
     if (productId) matchStage.product = productId;
     if (userId) matchStage.createdBy = userId;
@@ -206,9 +207,10 @@ export const getSalesSummaryReport = async (req: Request, res: Response): Promis
     const { startDate, endDate } = req.query;
     const matchStage: Record<string, unknown> = { status: 'completed' };
     if (startDate || endDate) {
-      matchStage.createdAt = {};
-      if (startDate) matchStage.createdAt.$gte = new Date(startDate as string);
-      if (endDate) matchStage.createdAt.$lte = new Date(endDate as string);
+      const createdAtFilter: Record<string, unknown> = {};
+      if (startDate) createdAtFilter.$gte = new Date(startDate as string);
+      if (endDate) createdAtFilter.$lte = new Date(endDate as string);
+      matchStage.createdAt = createdAtFilter;
     }
 
     const summary = await Transaction.aggregate([
@@ -236,9 +238,10 @@ export const getTopProductsReport = async (req: Request, res: Response): Promise
     const { startDate, endDate, limit = 10 } = req.query;
     const matchStage: Record<string, unknown> = { status: 'completed' };
     if (startDate || endDate) {
-      matchStage.createdAt = {};
-      if (startDate) matchStage.createdAt.$gte = new Date(startDate as string);
-      if (endDate) matchStage.createdAt.$lte = new Date(endDate as string);
+      const createdAtFilter: Record<string, unknown> = {};
+      if (startDate) createdAtFilter.$gte = new Date(startDate as string);
+      if (endDate) createdAtFilter.$lte = new Date(endDate as string);
+      matchStage.createdAt = createdAtFilter;
     }
 
     const topProducts = await Transaction.aggregate([
@@ -267,9 +270,10 @@ export const getProfitReport = async (req: Request, res: Response): Promise<void
     const { startDate, endDate } = req.query;
     const matchStage: Record<string, unknown> = { status: 'completed' };
     if (startDate || endDate) {
-      matchStage.createdAt = {};
-      if (startDate) matchStage.createdAt.$gte = new Date(startDate as string);
-      if (endDate) matchStage.createdAt.$lte = new Date(endDate as string);
+      const createdAtFilter: Record<string, unknown> = {};
+      if (startDate) createdAtFilter.$gte = new Date(startDate as string);
+      if (endDate) createdAtFilter.$lte = new Date(endDate as string);
+      matchStage.createdAt = createdAtFilter;
     }
 
     const profitData = await Transaction.aggregate([
@@ -309,9 +313,10 @@ export const getPaymentMethodsReport = async (req: Request, res: Response): Prom
     const { startDate, endDate } = req.query;
     const matchStage: Record<string, unknown> = { status: 'completed' };
     if (startDate || endDate) {
-      matchStage.createdAt = {};
-      if (startDate) matchStage.createdAt.$gte = new Date(startDate as string);
-      if (endDate) matchStage.createdAt.$lte = new Date(endDate as string);
+      const createdAtFilter: Record<string, unknown> = {};
+      if (startDate) createdAtFilter.$gte = new Date(startDate as string);
+      if (endDate) createdAtFilter.$lte = new Date(endDate as string);
+      matchStage.createdAt = createdAtFilter;
     }
 
     const paymentMethods = await Transaction.aggregate([
@@ -337,9 +342,10 @@ export const getHourlyReport = async (req: Request, res: Response): Promise<void
     const { startDate, endDate } = req.query;
     const matchStage: Record<string, unknown> = { status: 'completed' };
     if (startDate || endDate) {
-      matchStage.createdAt = {};
-      if (startDate) matchStage.createdAt.$gte = new Date(startDate as string);
-      if (endDate) matchStage.createdAt.$lte = new Date(endDate as string);
+      const createdAtFilter: Record<string, unknown> = {};
+      if (startDate) createdAtFilter.$gte = new Date(startDate as string);
+      if (endDate) createdAtFilter.$lte = new Date(endDate as string);
+      matchStage.createdAt = createdAtFilter;
     }
 
     const hourlyData = await Transaction.aggregate([
@@ -380,9 +386,10 @@ export const getCashiersReport = async (req: Request, res: Response): Promise<vo
     const { startDate, endDate } = req.query;
     const matchStage: Record<string, unknown> = { status: 'completed' };
     if (startDate || endDate) {
-      matchStage.createdAt = {};
-      if (startDate) matchStage.createdAt.$gte = new Date(startDate as string);
-      if (endDate) matchStage.createdAt.$lte = new Date(endDate as string);
+      const createdAtFilter: Record<string, unknown> = {};
+      if (startDate) createdAtFilter.$gte = new Date(startDate as string);
+      if (endDate) createdAtFilter.$lte = new Date(endDate as string);
+      matchStage.createdAt = createdAtFilter;
     }
 
     const cashierData = await Transaction.aggregate([
@@ -419,9 +426,10 @@ export const getCustomerReport = async (req: Request, res: Response): Promise<vo
     const { startDate, endDate } = req.query;
     const matchStage: Record<string, unknown> = { status: 'completed', customer: { $exists: true, $ne: null } };
     if (startDate || endDate) {
-      matchStage.createdAt = {};
-      if (startDate) matchStage.createdAt.$gte = new Date(startDate as string);
-      if (endDate) matchStage.createdAt.$lte = new Date(endDate as string);
+      const createdAtFilter: Record<string, unknown> = {};
+      if (startDate) createdAtFilter.$gte = new Date(startDate as string);
+      if (endDate) createdAtFilter.$lte = new Date(endDate as string);
+      matchStage.createdAt = createdAtFilter;
     }
 
     const customerData = await Transaction.aggregate([

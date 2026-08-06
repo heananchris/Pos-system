@@ -77,7 +77,7 @@ export default function StockReport() {
 
   const fetchProducts = async () => {
     try {
-      const res = await productAPI.getAll();
+      const res = await productAPI.getAll({ limit: 100000 });
       setProducts(res.data.products || []);
     } catch (error) {
       console.error('Failed to fetch products');

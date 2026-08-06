@@ -61,7 +61,7 @@ export default function StockIn() {
 
   const fetchProducts = async () => {
     try {
-      const res = await productAPI.getAll({ active: true });
+      const res = await productAPI.getAll({ isActive: true, limit: 100000 });
       setProducts(res.data.products || []);
     } catch (error) {
       toast.error('Failed to fetch products');

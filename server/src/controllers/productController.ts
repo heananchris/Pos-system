@@ -100,6 +100,9 @@ export const createProduct = async (req: Request, res: Response): Promise<void> 
 export const updateProduct = async (req: Request, res: Response): Promise<void> => {
   try {
     const updateData = { ...req.body };
+    if (updateData.category === '') {
+      updateData.category = null;
+    }
     if (updateData.price !== undefined) {
       updateData.sellPrice = updateData.price;
       delete updateData.price;

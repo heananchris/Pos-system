@@ -92,9 +92,10 @@ export const getTransactions = async (req: Request, res: Response): Promise<void
     const query: Record<string, unknown> = {};
     
     if (startDate || endDate) {
-      query.createdAt = {};
-      if (startDate) query.createdAt.$gte = new Date(startDate as string);
-      if (endDate) query.createdAt.$lte = new Date(endDate as string);
+      const createdAtFilter: Record<string, unknown> = {};
+      if (startDate) createdAtFilter.$gte = new Date(startDate as string);
+      if (endDate) createdAtFilter.$lte = new Date(endDate as string);
+      query.createdAt = createdAtFilter;
     }
     if (status) query.status = status;
     if (customer) query.customer = customer;

@@ -80,7 +80,7 @@ export default function POS() {
   const fetchProducts = async (category = null, searchTerm = "") => {
     try {
       setLoading(true);
-      const params = {};
+      const params = { limit: 100000 };
       if (category) params.category = category;
       if (searchTerm) params.search = searchTerm;
 

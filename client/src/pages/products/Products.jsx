@@ -123,7 +123,7 @@ export default function Products() {
 
   const fetchProducts = async () => {
     try {
-      const res = await productAPI.getAll();
+      const res = await productAPI.getAll({ limit: 100000 });
       const fetchedProducts = res.data.products || [];
       setProducts(fetchedProducts);
       applyFiltersAndSort(
@@ -268,14 +268,33 @@ export default function Products() {
   const handleImageChange = (e) => {
     const file = e.target.files[0];
     if (file) {
-      if (file.size > 500 * 1024) {
-        toast.error("Image size must be less than 500KB");
+      if (file.size > 10 * 1024 * 1024) {
+        toast.error("Image size must be less than 10MB");
         return;
       }
       const reader = new FileReader();
-      reader.onloadend = () => {
-        setFormData({ ...formData, image: reader.result });
-        setImagePreview(reader.result);
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const MAX = 1024;
+          let { width, height } = img;
+          if (width > MAX || height > MAX) {
+            const scale = MAX / Math.max(width, height);
+            width = Math.round(width * scale);
+            height = Math.round(height * scale);
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+          const compressed = canvas.toDataURL("image/jpeg", 0.8);
+          setFormData({ ...formData, image: compressed });
+          setImagePreview(compressed);
+        };
+        img.onerror = () => {
+          toast.error("Failed to read image file");
+        };
+        img.src = reader.result;
       };
       reader.onerror = () => {
         toast.error("Failed to read image file");
