@@ -13,12 +13,12 @@ app.use(cors());
 app.use('/api', (req, res, next) => {
   const options = {
     hostname: 'localhost',
-    port: 8181,
+    port: 8080,
     path: '/api' + req.url,
     method: req.method,
     headers: {
       ...req.headers,
-      host: 'localhost:8181'
+      host: 'localhost:8080'
     }
   };
   

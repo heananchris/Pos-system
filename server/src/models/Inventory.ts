@@ -26,6 +26,7 @@ const inventorySchema = new Schema<IInventory>({
   reference: { type: String },
   notes: { type: String },
   invoiceNumber: { type: String, index: true },
+  returnInvoice: { type: String, index: true },
   customer: { type: Schema.Types.ObjectId, ref: 'Customer' },
   createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
 }, { timestamps: true });

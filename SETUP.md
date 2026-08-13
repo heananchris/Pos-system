@@ -43,7 +43,7 @@ cd server
 npm install
 npm run dev
 ```
-Server runs on: http://localhost:8181
+Server runs on: http://localhost:8080
 
 ### 3. Start Frontend
 
@@ -73,7 +73,7 @@ MONGO_URI=mongodb://127.0.0.1:27017/smartpos
 
 Backend - edit `server/.env`:
 ```env
-PORT=8181
+PORT=8080
 ```
 
 Frontend - edit `client/vite.config.js`:
@@ -82,7 +82,7 @@ server: {
   port: 3000,  // Change this
   proxy: {
     '/api': {
-      target: 'http://localhost:8181',  // Match backend PORT
+      target: 'http://localhost:8080',  // Match backend PORT
       changeOrigin: true
     }
   }
@@ -98,7 +98,7 @@ server: {
 - Check the MONGO_URI in .env file
 
 ### Port Already in Use
-- Find what's using the port: `lsof -i :8181` (macOS) or `netstat -ano | findstr :8181` (Windows)
+- Find what's using the port: `lsof -i :8080` (macOS) or `netstat -ano | findstr :8080` (Windows)
 - Kill the process or change the port
 
 ### Cannot Connect to Server
@@ -123,5 +123,5 @@ The built files will be in `client/dist`. You can serve them with the backend.
 
 For issues, check:
 1. MongoDB is running
-2. Ports 8181 and 3000 are available
+2. Ports 8080 and 3000 are available
 3. All dependencies are installed (`npm install` in both client and server folders)

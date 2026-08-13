@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { stockAPI, inventoryAPI } from '../services/api';
+import { stockAPI } from '../services/api';
 import toast from 'react-hot-toast';
 import { Search, Package, ArrowLeft, X, ArrowUpFromLine } from 'lucide-react';
 import { formatCurrency, formatDateTime } from '../utils/helpers';
@@ -50,7 +50,7 @@ export default function Returns() {
   const updateReturnQty = (productId, qty) => {
     if (qty < 1) return;
     setSelectedItems(selectedItems.map(i =>
-      i.productId === productId ? { ...i, returnQty: qty } : i
+      i.productId === productId ? { ...i, returnQty: Math.min(qty, i.originalQty) } : i
     ));
   };
 
@@ -58,14 +58,11 @@ export default function Returns() {
     if (selectedItems.length === 0) { toast.error('Please select items to return'); return; }
     setProcessing(true);
     try {
-      for (const item of selectedItems) {
-        await inventoryAPI.adjust({
-          productId: item.productId,
-          quantity: item.returnQty,
-          type: 'add'
-        });
-      }
-      toast.success('Return processed successfully!');
+      const res = await stockAPI.returnStock({
+        items: selectedItems.map(i => ({ product: i.productId, quantity: i.returnQty })),
+        returnInvoice: invoiceNumber,
+      });
+      toast.success(`Return processed successfully! Invoice: ${res.data.invoiceNumber}`);
       setStockOutInvoice(null);
       setSelectedItems([]);
       setInvoiceNumber('');

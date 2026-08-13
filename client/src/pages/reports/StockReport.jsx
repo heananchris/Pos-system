@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { reportAPI, productAPI, authAPI, returnAPI } from '../../services/api';
+import { reportAPI, productAPI, authAPI, stockAPI } from '../../services/api';
 import { formatDateTime } from '../../utils/helpers';
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
@@ -139,7 +139,11 @@ export default function StockReport() {
     }
 
     try {
-      await returnAPI.create(newReturn);
+      await stockAPI.returnStock({
+        items: [{ product: newReturn.productId, quantity: newReturn.quantity }],
+        notes: newReturn.notes,
+        returnInvoice: newReturn.invoiceNumber,
+      });
       toast.success('Return recorded successfully');
       setShowReturnModal(false);
       setNewReturn({

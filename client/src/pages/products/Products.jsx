@@ -19,6 +19,7 @@ import {
   ArrowDown,
   Filter,
   LayoutGrid,
+  List,
   FileSpreadsheet,
   FileText,
   ClipboardPaste,
@@ -63,6 +64,7 @@ export default function Products() {
   const fileInputRef = useRef(null);
   const { t } = useTranslation();
   const [mode, setMode] = useState("table");
+  const [view, setView] = useState("row");
   const [pasteText, setPasteText] = useState("");
   const [pasteRows, setPasteRows] = useState([]);
   const [pasteLoading, setPasteLoading] = useState(false);
@@ -356,8 +358,13 @@ export default function Products() {
         else if (col.includes('desc')) colMap.description = i;
       });
     } else {
-      // Default order: SKU, Name, Price, Cost, Quantity, MinStock, Unit, Size, Barcode, Category
-      colMap = { sku: 0, name: 1, price: 2, cost: 3, quantity: 4, minStock: 5, unit: 6, size: 7, barcode: 8, category: 9 };
+      // Fast mode (3 columns): SKU, Unit, Qty
+      if (firstLineCols.length === 3) {
+        colMap = { sku: 0, unit: 1, quantity: 2 };
+      } else {
+        // Default order: SKU, Name, Price, Cost, Quantity, MinStock, Unit, Size, Barcode, Category
+        colMap = { sku: 0, name: 1, price: 2, cost: 3, quantity: 4, minStock: 5, unit: 6, size: 7, barcode: 8, category: 9 };
+      }
     }
 
     const existingSkus = new Set(products.map(p => p.sku?.toUpperCase()));
@@ -369,7 +376,6 @@ export default function Products() {
       const sku = colMap.sku !== undefined ? (cols[colMap.sku] || '').trim() : '';
       const name = colMap.name !== undefined ? (cols[colMap.name] || '').trim() : '';
       if (!sku && !name) continue;
-
       const upperSku = sku.toUpperCase();
       let status = 'new';
       if (existingSkus.has(upperSku)) status = 'duplicate';
@@ -378,7 +384,7 @@ export default function Products() {
 
       rows.push({
         sku,
-        name,
+        name: name || sku,
         price: colMap.price !== undefined ? (parseFloat(cols[colMap.price]) || 0) : 0,
         cost: colMap.cost !== undefined ? (parseFloat(cols[colMap.cost]) || 0) : 0,
         quantity: colMap.quantity !== undefined ? (parseInt(cols[colMap.quantity]) || 0) : 0,
@@ -550,13 +556,37 @@ export default function Products() {
             <ArrowUpDown size={16} className="text-gray-400" />
           )}
         </button>
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            onClick={() => setView("row")}
+            title="Row view"
+            className={`px-3 py-2 border rounded-lg flex items-center gap-2 transition-colors ${
+              view === "row"
+                ? "bg-blue-600 text-white border-blue-600"
+                : "border-gray-300 text-gray-600 hover:bg-gray-50"
+            }`}
+          >
+            <List size={16} /> Row
+          </button>
+          <button
+            onClick={() => setView("column")}
+            title="Column view"
+            className={`px-3 py-2 border rounded-lg flex items-center gap-2 transition-colors ${
+              view === "column"
+                ? "bg-blue-600 text-white border-blue-600"
+                : "border-gray-300 text-gray-600 hover:bg-gray-50"
+            }`}
+          >
+            <LayoutGrid size={16} /> Column
+          </button>
+        </div>
       </div>
 
       {loading && (
         <div className="text-center py-12">{t("products.loading")}</div>
       )}
 
-      {!loading && (
+      {!loading && view === 'row' && (
         <div className="bg-white rounded-xl shadow overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -717,6 +747,89 @@ export default function Products() {
         </div>
       )}
 
+      {!loading && view === 'column' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {filteredProducts.length === 0 ? (
+            <div className="col-span-full bg-white rounded-xl shadow p-8 text-center text-gray-500">
+              {t("products.noProducts")}
+            </div>
+          ) : (
+            filteredProducts.map((product) => (
+              <div key={product._id} className="bg-white rounded-xl shadow overflow-hidden hover:shadow-lg transition-shadow">
+                <div
+                  onMouseEnter={() => handleImageHover(product.image)}
+                  onMouseLeave={handleImageLeave}
+                  className={`h-44 bg-gray-100 relative overflow-hidden cursor-pointer ${product.image ? "" : "cursor-default"}`}
+                >
+                  {product.image ? (
+                    <img
+                      src={product.image}
+                      alt={product.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center">
+                      <Package className="text-gray-400" size={48} />
+                    </div>
+                  )}
+                  <span className={`absolute top-2 left-2 px-2 py-0.5 rounded-full text-xs font-semibold ${
+                    product.stock < (product.minStock || 300)
+                      ? "bg-red-100 text-red-700"
+                      : "bg-green-100 text-green-700"
+                  }`}>
+                    {product.stock < (product.minStock || 300)
+                      ? t("products.low")
+                      : t("products.ok")}
+                  </span>
+                  <button
+                    onClick={() => toggleApproval(product._id, !product.isApproved)}
+                    className={`absolute top-2 right-2 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
+                      product.isApproved
+                        ? "bg-green-100 text-green-700 hover:bg-green-200"
+                        : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                    }`}
+                  >
+                    {product.isApproved ? "Approved" : "Pending"}
+                  </button>
+                </div>
+                <div className="p-4">
+                  <h3 className="font-semibold text-gray-800 truncate">{product.name}</h3>
+                  <p className="text-xs text-gray-500 mt-0.5">SKU: {product.sku || "-"}</p>
+                  <p className="text-xs text-gray-500">
+                    {product.category?.name || "-"}
+                    {product.size ? ` • ${product.size}` : ""}
+                  </p>
+                  <div className="flex items-center justify-between mt-3">
+                    <div>
+                      <span className="text-lg font-bold text-blue-600">
+                        {formatCurrency(product.price)}
+                      </span>
+                      <span className="text-xs text-gray-400 ml-1">
+                        ({formatKHR(product.price * EXCHANGE_RATE)})
+                      </span>
+                    </div>
+                    <span className="text-sm text-gray-600">
+                      {t("products.stock")}:{" "}
+                      <span className={product.stock < (product.minStock || 300) ? "text-red-500 font-bold" : "font-medium"}>
+                        {product.stock}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="flex justify-end gap-2 mt-3 pt-3 border-t border-gray-100">
+                    <button onClick={() => openModal(product)} className="p-2 hover:bg-gray-100 rounded-lg" title="Edit">
+                      <Edit size={18} className="text-gray-600" />
+                    </button>
+                    <button onClick={() => handleDelete(product._id)} className="p-2 hover:bg-red-50 rounded-lg" title="Delete">
+                      <Trash2 size={18} className="text-red-500" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
       </div>
       )}
 
@@ -727,8 +840,8 @@ export default function Products() {
           </h2>
           <div className="mb-4">
             <label className="block text-sm font-medium text-gray-700 mb-1">Paste product data from Excel (tab-separated)</label>
-            <textarea value={pasteText} onChange={handlePasteTextChange} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono text-sm" rows={8} placeholder={"Paste from Excel — first row can be headers\nColumns: SKU, Name, Price, Cost, Quantity, MinStock, Unit, Size, Barcode, Category\n\nExample:\nSKU\tName\tPrice\tCost\tQuantity\nSKU001\tPlain panel\t12.50\t8.00\t100\nSKU002\tCeiling tile\t15.00\t10.00\t200"} />
-            <p className="text-xs text-gray-500 mt-1">First row can be column headers (auto-detected). Without headers, default order: SKU, Name, Price, Cost, Quantity, MinStock, Unit, Size, Barcode, Category.</p>
+            <textarea value={pasteText} onChange={handlePasteTextChange} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono text-sm" rows={8} placeholder={"Paste from Excel — first row can be headers\n\nFast mode (3 columns): SKU\tUnit\tQty\n\nExample:\nSKU\tName\tPrice\tCost\tQuantity\nSKU001\tPlain panel\t12.50\t8.00\t100\n\nFast mode example:\n石皮A-12610（奶酪色8）\t片\t22"} />
+            <p className="text-xs text-gray-500 mt-1">First row can be column headers (auto-detected). Without headers: <strong>3 columns = SKU, Unit, Qty</strong> (fast mode, name defaults to SKU); otherwise default order: SKU, Name, Price, Cost, Quantity, MinStock, Unit, Size, Barcode, Category.</p>
           </div>
           {pasteRows.length > 0 && (
             <div className="mb-4">

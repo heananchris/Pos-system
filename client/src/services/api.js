@@ -62,6 +62,7 @@ export const inventoryAPI = {
 export const stockAPI = {
   stockIn: (data) => API.post('/stock/in', data),
   stockOut: (data) => API.post('/stock/out', data),
+  returnStock: (data) => API.post('/stock/return', data),
   getInHistory: (params) => API.get('/stock/in-history', { params }),
   getOutHistory: (params) => API.get('/stock/out-history', { params }),
   getOutByInvoice: (invoiceNumber) => API.get(`/stock/out/invoice/${invoiceNumber}`),

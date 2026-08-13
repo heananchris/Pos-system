@@ -217,6 +217,81 @@ export const getStockOutByInvoice = async (req: Request, res: Response): Promise
   }
 };
 
+export const createReturnStock = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { items, notes, returnInvoice, reference } = req.body;
+
+    if (!items || items.length === 0) {
+      res.status(400).json({ message: 'No items to return' });
+      return;
+    }
+
+    let sourceByProduct: Record<string, number> = {};
+    if (returnInvoice) {
+      const source = await Inventory.find({ type: 'out', invoiceNumber: returnInvoice });
+      for (const s of source) {
+        const pid = s.product?.toString();
+        if (!pid) continue;
+        sourceByProduct[pid] = (sourceByProduct[pid] || 0) + s.quantity;
+      }
+    }
+
+    const lastRet = await Inventory.findOne({ invoiceNumber: /^RET-D/ }).sort({ createdAt: -1 });
+    let next = 1;
+    if (lastRet?.invoiceNumber) {
+      const parsed = parseInt(lastRet.invoiceNumber.replace('RET-D', ''), 10);
+      if (!Number.isNaN(parsed)) next = parsed + 1;
+    }
+    const invNum = `RET-D${next.toString().padStart(4, '0')}`;
+
+    const validated: { product: any; quantity: number }[] = [];
+    for (const item of items) {
+      const quantity = Math.floor(Number(item?.quantity)) || 0;
+      if (quantity < 1) {
+        res.status(400).json({ message: 'Return quantity must be at least 1' });
+        return;
+      }
+      const product = await Product.findById(item?.product);
+      if (!product) {
+        res.status(400).json({ message: `Product not found: ${item?.product}` });
+        return;
+      }
+      const pid = product._id.toString();
+      const sold = sourceByProduct[pid];
+      if (sold !== undefined && quantity > sold) {
+        res.status(400).json({ message: `Return quantity for ${product.name} (${quantity}) exceeds sold quantity (${sold})` });
+        return;
+      }
+      validated.push({ product, quantity });
+    }
+
+    const created = [];
+    for (const { product, quantity } of validated) {
+      product.quantity += quantity;
+      await product.save();
+
+      const record = await Inventory.create({
+        type: 'in',
+        product: product._id,
+        quantity,
+        unitCost: product.costPrice,
+        totalCost: quantity * product.costPrice,
+        reason: 'returned',
+        notes,
+        reference,
+        invoiceNumber: invNum,
+        returnInvoice,
+        createdBy: (req as AuthRequest).user?.id,
+      });
+      created.push(record);
+    }
+
+    res.status(201).json({ success: true, invoiceNumber: invNum, items: created });
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error: (error as Error).message });
+  }
+};
+
 export const getInventorySummary = async (_req: Request, res: Response): Promise<void> => {
   try {
     const products = await Product.find().select('name quantity costPrice sellPrice minStock');
