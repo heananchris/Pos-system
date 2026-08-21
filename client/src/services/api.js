@@ -104,4 +104,11 @@ export const returnAPI = {
   getAll: (params) => API.get('/returns', { params }),
 };
 
+export const productGroupAPI = {
+  getAll: () => API.get('/product-groups'),
+  create: (data) => API.post('/product-groups', data),
+  update: (id, data) => API.put(`/product-groups/${id}`, data),
+  delete: (id) => API.delete(`/product-groups/${id}`),
+};
+
 export default API;

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { productAPI, categoryAPI } from "../../services/api";
+import { productAPI, categoryAPI, productGroupAPI } from "../../services/api";
 import toast from "react-hot-toast";
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
@@ -36,24 +37,80 @@ const exportToExcel = (data, filename) => {
 };
 
 const exportToPDF = (data, filename, title) => {
-  const doc = new jsPDF();
+  const doc = new jsPDF("landscape");
+  doc.setFontSize(13);
   doc.text(title, 14, 15);
   autoTable(doc, {
-    head: [Object.keys(data[0] || {})],
-    body: data.map((row) => Object.values(row)),
+    head: [
+      Object.fromEntries(
+        Object.keys(data[0] || {}).map((key) => [key, key]),
+      ),
+    ],
+    body: data,
     startY: 25,
-    styles: { fontSize: 8 },
-    headStyles: { fillColor: [59, 130, 246] },
+    styles: { fontSize: 13, cellPadding: 4 },
+    headStyles: { fillColor: [59, 130, 246], halign: "center" },
+    columnStyles: {
+      Image: { cellWidth: 60, minCellHeight: 40, halign: "center" },
+      SKU: { cellWidth: 35 },
+    },
+    didParseCell: (data) => {
+      data.cell.raw = data.row.raw;
+      if (data.section === "body" && data.column.dataKey === "Image") {
+        data.cell.styles.minCellHeight = 40;
+      }
+      if (data.section === "body") {
+        data.cell.text = [];
+      }
+    },
+    didDrawCell: (data) => {
+      if (data.section === "body" && data.column.dataKey === "Image") {
+        const img = data.cell.raw && data.cell.raw.Image;
+        if (img) {
+        const imgW = data.cell.width - 10;
+        const imgH = data.cell.height - 10;
+          if (imgW > 0 && imgH > 0) {
+            try {
+              const fmt =
+                img.indexOf("data:image/png") === 0 ? "PNG" : "JPEG";
+              doc.addImage(
+                img,
+                fmt,
+                data.cell.x + (data.cell.width - imgW) / 2,
+                data.cell.y + (data.cell.height - imgH) / 2,
+                imgW,
+                imgH,
+              );
+            } catch (err) {
+              console.warn("Could not draw product image:", err);
+            }
+          }
+        }
+      } else if (data.section === "body") {
+        const key = data.column.dataKey;
+        let value = data.row.raw[key];
+        if (value == null) value = "";
+        const text = String(value);
+        if (text) {
+          const cx = data.cell.x + data.cell.width / 2;
+          const cy = data.cell.y + data.cell.height / 2;
+          doc.text(text, cx, cy, { align: "center" });
+        }
+      }
+    },
   });
   doc.save(`${filename}.pdf`);
 };
 
 export default function Products() {
+  const [searchParams] = useSearchParams();
+  const groupId = searchParams.get("group");
   const [products, setProducts] = useState([]);
   const [filteredProducts, setFilteredProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState("");
+  const [groupFilter, setGroupFilter] = useState(null);
   const [skuFilter, setSkuFilter] = useState("");
   const [sortBy, setSortBy] = useState("name");
   const [sortOrder, setSortOrder] = useState("asc");
@@ -109,7 +166,16 @@ export default function Products() {
   };
 
   const handleExportPDF = () => {
-    const data = prepareExportData();
+    const data = filteredProducts.map((p, index) => ({
+      "#": index + 1,
+      SKU: p.sku || "-",
+      Image: p.image || "",
+      Name: p.name,
+      Unit: p.unit || "-",
+      Size: p.size || "-",
+      Stock: p.stock,
+      Remark: p.description || "",
+    }));
     exportToPDF(
       data,
       `products_${new Date().toISOString().split("T")[0]}`,
@@ -123,6 +189,28 @@ export default function Products() {
     fetchCategories();
   }, []);
 
+  useEffect(() => {
+    if (groupId) {
+      productGroupAPI.getAll().then((res) => {
+        const groups = res.data.groups || [];
+        const group = groups.find((g) => g._id === groupId);
+        if (group) {
+          const catIds = group.categories.map((c) => c._id || c);
+          setGroupFilter(catIds);
+          setFilteredProducts((prev) => {
+            return products.filter((p) => {
+              const matchSku = !skuFilter || p.sku?.toLowerCase().includes(skuFilter.toLowerCase());
+              return matchSku && catIds.includes(p.category?._id);
+            });
+          });
+        }
+      });
+    } else {
+      setGroupFilter(null);
+      applyFiltersAndSort(products, skuFilter, sortBy, sortOrder, categoryFilter, null);
+    }
+  }, [groupId]);
+
   const fetchProducts = async () => {
     try {
       const res = await productAPI.getAll({ limit: 100000 });
@@ -134,6 +222,7 @@ export default function Products() {
         sortBy,
         sortOrder,
         categoryFilter,
+        groupFilter,
       );
     } catch (error) {
       toast.error("Failed to fetch products");
@@ -142,7 +231,7 @@ export default function Products() {
     }
   };
 
-  const applyFiltersAndSort = (productList, sku, sort, order, category) => {
+  const applyFiltersAndSort = (productList, sku, sort, order, category, groupCatIds) => {
     let result = [...productList];
 
     if (sku) {
@@ -153,6 +242,10 @@ export default function Products() {
 
     if (category) {
       result = result.filter((p) => p.category?._id === category);
+    }
+
+    if (groupCatIds && groupCatIds.length > 0) {
+      result = result.filter((p) => groupCatIds.includes(p.category?._id));
     }
 
     result.sort((a, b) => {
@@ -174,19 +267,19 @@ export default function Products() {
 
   const handleSkuFilter = (value) => {
     setSkuFilter(value);
-    applyFiltersAndSort(products, value, sortBy, sortOrder, categoryFilter);
+    applyFiltersAndSort(products, value, sortBy, sortOrder, categoryFilter, groupFilter);
   };
 
   const handleCategoryFilter = (value) => {
     setCategoryFilter(value);
-    applyFiltersAndSort(products, skuFilter, sortBy, sortOrder, value);
+    applyFiltersAndSort(products, skuFilter, sortBy, sortOrder, value, groupFilter);
   };
 
   const handleSort = (column) => {
     const newOrder = sortBy === column && sortOrder === "asc" ? "desc" : "asc";
     setSortBy(column);
     setSortOrder(newOrder);
-    applyFiltersAndSort(products, skuFilter, column, newOrder, categoryFilter);
+    applyFiltersAndSort(products, skuFilter, column, newOrder, categoryFilter, groupFilter);
   };
 
   const fetchCategories = async () => {
