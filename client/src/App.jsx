@@ -17,6 +17,7 @@ import StockOut from './pages/inventory/StockOut';
 import Sales from './pages/sales/Sales';
 import Reports from './pages/reports/Reports';
 import StockReport from './pages/reports/StockReport';
+import StockStatistics from './pages/reports/StockStatistics';
 import Returns from './pages/Returns';
 import Staff from './pages/staff/Staff';
 import Customers from './pages/customers/Customers';
@@ -156,6 +157,7 @@ function App() {
         <Route path="customers" element={<Customers />} />
         <Route path="reports" element={<Reports />} />
         <Route path="stock-report" element={<StockReport />} />
+        <Route path="stock-statistics" element={<StockStatistics />} />
         <Route path="returns" element={<Returns />} />
         <Route path="staff" element={
           <AdminRoute>

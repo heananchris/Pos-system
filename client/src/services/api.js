@@ -65,6 +65,7 @@ export const stockAPI = {
   returnStock: (data) => API.post('/stock/return', data),
   getInHistory: (params) => API.get('/stock/in-history', { params }),
   getOutHistory: (params) => API.get('/stock/out-history', { params }),
+  getReturnsHistory: (params) => API.get('/stock/returns-history', { params }),
   getOutByInvoice: (invoiceNumber) => API.get(`/stock/out/invoice/${invoiceNumber}`),
   getInByInvoice: (invoiceNumber) => API.get(`/stock/in/invoice/${invoiceNumber}`),
 };
@@ -87,6 +88,7 @@ export const reportAPI = {
   getCashiers: (params) => API.get('/reports/cashiers', { params }),
   getCustomerReport: (params) => API.get('/reports/customers', { params }),
   getStockReport: (params) => API.get('/reports/stock', { params }),
+  getStockStats: (params) => API.get('/reports/stock-stats', { params }),
 };
 
 export const customerAPI = {

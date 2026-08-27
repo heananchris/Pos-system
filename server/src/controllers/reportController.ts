@@ -53,6 +53,168 @@ export const getSalesReport = async (req: Request, res: Response): Promise<void>
   }
 };
 
+export const getStockStats = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { category, status, days = 90 } = req.query;
+
+    const allProducts = await Product.find()
+      .populate('category', 'name')
+      .select('name sku category unit sellPrice costPrice quantity minStock isActive');
+
+    const dateThreshold = new Date();
+    dateThreshold.setDate(dateThreshold.getDate() - parseInt(days as string));
+
+    const [stockOutMovements, stockInMovements] = await Promise.all([
+      Inventory.aggregate([
+        { $match: { type: 'out', createdAt: { $gte: dateThreshold } } },
+        { $group: { _id: '$product', totalOut: { $sum: '$quantity' }, lastOut: { $max: '$createdAt' } } }
+      ]),
+      Inventory.aggregate([
+        { $match: { type: 'in', createdAt: { $gte: dateThreshold } } },
+        { $group: { _id: '$product', totalIn: { $sum: '$quantity' }, lastIn: { $max: '$createdAt' } } }
+      ])
+    ]);
+
+    const movementMap: Record<string, { totalOut?: number; lastOut?: Date; totalIn?: number; lastIn?: Date }> = {};
+    stockOutMovements.forEach((m: any) => {
+      const id = m._id?.toString();
+      if (id) {
+        movementMap[id] = { ...(movementMap[id] || {}), totalOut: m.totalOut, lastOut: m.lastOut };
+      }
+    });
+    stockInMovements.forEach((m: any) => {
+      const id = m._id?.toString();
+      if (id) {
+        movementMap[id] = { ...(movementMap[id] || {}), totalIn: m.totalIn, lastIn: m.lastIn };
+      }
+    });
+
+    const enrichedItems = allProducts
+      .filter(p => p.isActive !== false)
+      .map(p => {
+        const minStock = p.minStock || 300;
+        const qty = p.quantity;
+        const cost = p.costPrice || 0;
+        const price = p.sellPrice || 0;
+        const pid = p._id?.toString();
+        const movements = movementMap[pid!] || {};
+
+        let stockStatus = 'normal';
+        if (qty === 0) stockStatus = 'out_of_stock';
+        else if (qty < minStock) stockStatus = 'low';
+        else if (qty > minStock * 5) stockStatus = 'overstocked';
+        else if (qty > minStock * 2) stockStatus = 'high';
+
+        const hasRecentMovement = (movements.totalOut || 0) > 0 || (movements.totalIn || 0) > 0;
+
+        return {
+          product: p.name || 'Unknown',
+          sku: p.sku || '',
+          category: (p.category as any)?.name || 'Uncategorized',
+          categoryId: (p.category as any)?._id,
+          unit: p.unit || '',
+          quantity: qty,
+          minStock,
+          cost,
+          price,
+          stockValue: qty * cost,
+          potentialRevenue: qty * price,
+          stockStatus,
+          turnover: movements.totalOut || 0,
+          totalIn: movements.totalIn || 0,
+          lastOut: movements.lastOut || null,
+          lastIn: movements.lastIn || null,
+          isDeadStock: !hasRecentMovement && qty > 0,
+          productId: pid
+        };
+      });
+
+    let filteredItems = enrichedItems;
+    if (category) {
+      filteredItems = filteredItems.filter(i => i.categoryId?.toString() === category);
+    }
+    if (status) {
+      filteredItems = filteredItems.filter(i => i.stockStatus === status);
+    }
+
+    const totalSKUs = enrichedItems.length;
+    const totalQuantity = enrichedItems.reduce((s, i) => s + i.quantity, 0);
+    const totalStockValue = enrichedItems.reduce((s, i) => s + i.stockValue, 0);
+    const totalPotentialRevenue = enrichedItems.reduce((s, i) => s + i.potentialRevenue, 0);
+    const avgStockPerSKU = totalSKUs > 0 ? totalQuantity / totalSKUs : 0;
+
+    const highStockItems = enrichedItems.filter(i => i.stockStatus === 'high' || i.stockStatus === 'overstocked');
+    const lowStockItems = enrichedItems.filter(i => i.stockStatus === 'low');
+    const outOfStockItems = enrichedItems.filter(i => i.stockStatus === 'out_of_stock');
+    const overstockedItems = enrichedItems.filter(i => i.stockStatus === 'overstocked');
+    const deadStockItems = enrichedItems.filter(i => i.isDeadStock);
+
+    const stockDistribution = [
+      { range: 'Out of Stock', count: enrichedItems.filter(i => i.quantity === 0).length },
+      { range: '1 - 100', count: enrichedItems.filter(i => i.quantity >= 1 && i.quantity <= 100).length },
+      { range: '101 - 300', count: enrichedItems.filter(i => i.quantity >= 101 && i.quantity <= 300).length },
+      { range: '301 - 500', count: enrichedItems.filter(i => i.quantity >= 301 && i.quantity <= 500).length },
+      { range: '501 - 1000', count: enrichedItems.filter(i => i.quantity >= 501 && i.quantity <= 1000).length },
+      { range: '1001 - 5000', count: enrichedItems.filter(i => i.quantity >= 1001 && i.quantity <= 5000).length },
+      { range: '5000+', count: enrichedItems.filter(i => i.quantity > 5000).length },
+    ];
+
+    const categoryMap: Record<string, { name: string; totalQty: number; totalValue: number; skuCount: number }> = {};
+    enrichedItems.forEach(i => {
+      if (!categoryMap[i.category]) {
+        categoryMap[i.category] = { name: i.category, totalQty: 0, totalValue: 0, skuCount: 0 };
+      }
+      categoryMap[i.category].totalQty += i.quantity;
+      categoryMap[i.category].totalValue += i.stockValue;
+      categoryMap[i.category].skuCount += 1;
+    });
+    const categorySummary = Object.values(categoryMap).sort((a, b) => b.totalValue - a.totalValue);
+
+    const deductionSummary = enrichedItems
+      .filter(i => i.turnover > 0)
+      .sort((a, b) => b.turnover - a.turnover)
+      .map(i => ({
+        sku: i.sku,
+        product: i.product,
+        category: i.category,
+        unit: i.unit,
+        quantity: i.quantity,
+        totalDeducted: i.turnover,
+        totalIn: i.totalIn,
+        lastOut: i.lastOut,
+        lastIn: i.lastIn,
+        cost: i.cost,
+        price: i.price,
+        deductionValue: i.turnover * i.cost,
+      }));
+
+    res.json({
+      success: true,
+      stats: {
+        totalSKUs,
+        totalQuantity,
+        totalStockValue,
+        totalPotentialRevenue,
+        avgStockPerSKU: Math.round(avgStockPerSKU),
+        highStockCount: highStockItems.length,
+        lowStockCount: lowStockItems.length,
+        outOfStockCount: outOfStockItems.length,
+        overstockedCount: overstockedItems.length,
+        deadStockCount: deadStockItems.length,
+      },
+      stockDistribution,
+      categorySummary,
+      lowStockItems: lowStockItems.sort((a, b) => a.quantity - b.quantity).slice(0, 30),
+      overstockedItems: overstockedItems.sort((a, b) => b.quantity - a.quantity).slice(0, 30),
+      deadStockItems: deadStockItems.sort((a, b) => a.quantity - b.quantity).slice(0, 30),
+      deductionSummary,
+      items: filteredItems,
+    });
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error: (error as Error).message });
+  }
+};
+
 export const getStockReport = async (req: Request, res: Response): Promise<void> => {
   try {
     const { startDate, endDate, productId, userId } = req.query;

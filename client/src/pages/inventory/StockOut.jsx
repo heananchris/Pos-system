@@ -1,11 +1,11 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useSelector } from 'react-redux';
-import { productAPI, stockAPI, salesAPI, customerAPI } from '../../services/api';
+import { productAPI, stockAPI, salesAPI, customerAPI, authAPI } from '../../services/api';
 import toast from 'react-hot-toast';
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import { ArrowUpFromLine, ArrowLeft, Check, Trash2, Package, Search, FileSpreadsheet, FileText, ClipboardPaste, AlertTriangle, X, User, Phone, Printer, ChevronDown, ChevronRight } from 'lucide-react';
+import { ArrowUpFromLine, ArrowLeft, Check, Trash2, Package, Search, FileSpreadsheet, FileText, ClipboardPaste, AlertTriangle, X, User, Phone, Printer, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
 import { formatDateTime } from '../../utils/helpers';
 
 const exportToExcel = (data, filename) => {
@@ -109,12 +109,17 @@ function CustomerInput({ className, selectedCustomer, onSelect, onClear, onStaff
   if (selectedCustomer) {
     return (
       <div className={className}>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Customer (optional)</label>
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Customer</label>
         <div className="flex items-center justify-between px-3 py-2 bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-700 rounded-lg">
           <div className="flex items-center gap-2">
             <User size={16} className="text-blue-600 dark:text-blue-400" />
             <span className="text-sm font-medium text-gray-800 dark:text-gray-200">{selectedCustomer.name}</span>
             <span className="text-xs text-gray-500 dark:text-gray-400">{selectedCustomer.phone}</span>
+            {selectedCustomer.staffRef && (
+              <span className="text-xs bg-blue-100 dark:bg-blue-800 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded-full font-medium">
+                Staff: {selectedCustomer.staffRef}
+              </span>
+            )}
           </div>
           <button type="button" onClick={onClear} className="text-gray-400 hover:text-red-500"><X size={16} /></button>
         </div>
@@ -185,24 +190,31 @@ export default function StockOut() {
   });
   const [pasteText, setPasteText] = useState('');
   const [pasteRows, setPasteRows] = useState([]);
+  const editedQtyMapRef = useRef({});
   const [pasteReason, setPasteReason] = useState('other');
   const [pasteNotes, setPasteNotes] = useState('');
 
   const [returnSearch, setReturnSearch] = useState('');
-  const [returnType, setReturnType] = useState('sales');
   const [returnInvoiceData, setReturnInvoiceData] = useState(null);
   const [returnSearchLoading, setReturnSearchLoading] = useState(false);
   const [returnItems, setReturnItems] = useState([]);
   const [returnNotes, setReturnNotes] = useState('');
+  const [returnSearchMode, setReturnSearchMode] = useState('sku');
+  const [returnCart, setReturnCart] = useState([]);
 
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [staffRef, setStaffRef] = useState('');
+  const [staffUsers, setStaffUsers] = useState([]);
   const [invoiceModal, setInvoiceModal] = useState(null);
   const [expandedInvoices, setExpandedInvoices] = useState({});
+  const [returnsHistory, setReturnsHistory] = useState([]);
+  const [expandedReturns, setExpandedReturns] = useState({});
 
   useEffect(() => {
     fetchProducts();
     fetchHistory();
+    fetchReturnsHistory();
+    fetchStaffUsers();
     if (user?.username) setStaffRef(user.username);
   }, [user]);
 
@@ -223,6 +235,24 @@ export default function StockOut() {
       toast.error('Failed to fetch history');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchReturnsHistory = async () => {
+    try {
+      const res = await stockAPI.getReturnsHistory({ limit: 200 });
+      setReturnsHistory(res.data.history || []);
+    } catch (error) {
+      toast.error('Failed to fetch returns history');
+    }
+  };
+
+  const fetchStaffUsers = async () => {
+    try {
+      const res = await authAPI.getUsers();
+      setStaffUsers(res.data.users || res.data || []);
+    } catch {
+      setStaffUsers([]);
     }
   };
 
@@ -340,36 +370,81 @@ export default function StockOut() {
   };
 
   const parsePastedData = (text) => {
-    if (!text.trim()) { setPasteRows([]); return; }
+    if (!text.trim()) { setPasteRows([]); editedQtyMapRef.current = {}; return; }
     const lines = text.trim().split('\n').filter(l => l.trim());
     const productMap = new Map(products.map(p => [p.sku?.toUpperCase(), p]));
-    const seenSkus = new Set();
     const rows = [];
     for (const line of lines) {
-      const cols = line.split('\t');
-      const rawSku = (cols[0] || '').trim().replace(/["']/g, '');
+      let cols = line.split('\t');
+      let rawSku = (cols[0] || '').trim().replace(/["']/g, '');
       if (!rawSku) continue;
       let parsedQty = 0;
       for (let i = 1; i < cols.length; i++) {
         const val = parseInt((cols[i] || '').trim().replace(/["']/g, ''), 10);
         if (val > 0) { parsedQty = val; break; }
       }
+      if (parsedQty === 0 && cols.length === 1) {
+        const spaceMatch = rawSku.match(/^(.+?)\s+(\d+)\s*$/);
+        if (spaceMatch) {
+          rawSku = spaceMatch[1].trim();
+          parsedQty = parseInt(spaceMatch[2], 10);
+        }
+      }
       const upperSku = rawSku.toUpperCase();
       const product = productMap.get(upperSku);
-      if (product && !seenSkus.has(upperSku)) {
-        seenSkus.add(upperSku);
+      if (product) {
         rows.push({ sku: product.sku, productId: product._id, name: product.name, stock: product.stock, quantity: parsedQty, status: 'found' });
-      } else if (!product) {
-        seenSkus.add(upperSku);
+      } else {
         rows.push({ sku: rawSku, productId: null, name: null, stock: 0, quantity: parsedQty, status: 'not_found' });
       }
     }
-    setPasteRows(rows);
+    setPasteRows(prev => {
+      const skuCounts = {};
+      return rows.map((r) => {
+        if (r.status !== 'found') return r;
+        skuCounts[r.sku] = (skuCounts[r.sku] || 0);
+        const key = `${r.sku}_${skuCounts[r.sku]}`;
+        skuCounts[r.sku]++;
+        if (editedQtyMapRef.current[key] !== undefined) {
+          return { ...r, quantity: editedQtyMapRef.current[key] };
+        }
+        return r;
+      });
+    });
   };
 
   const handlePasteTextChange = (e) => { setPasteText(e.target.value); parsePastedData(e.target.value); };
-  const updatePasteRowQuantity = (sku, qty) => { setPasteRows(prev => prev.map(r => r.sku === sku ? { ...r, quantity: parseInt(qty) || 0 } : r)); };
-  const removePasteRow = (sku) => { setPasteRows(prev => prev.filter(r => r.sku !== sku)); };
+  const updatePasteRowQuantity = (index, qty) => {
+    const val = parseInt(qty) || 0;
+    setPasteRows(prev => {
+      const updated = prev.map((r, i) => i === index ? { ...r, quantity: val } : r);
+      editedQtyMapRef.current = {};
+      const skuCounts = {};
+      updated.forEach((r) => {
+        if (r.status !== 'found') return;
+        skuCounts[r.sku] = (skuCounts[r.sku] || 0);
+        const key = `${r.sku}_${skuCounts[r.sku]}`;
+        skuCounts[r.sku]++;
+        editedQtyMapRef.current[key] = r.quantity;
+      });
+      return updated;
+    });
+  };
+  const removePasteRow = (index) => {
+    setPasteRows(prev => {
+      const updated = prev.filter((_, i) => i !== index);
+      editedQtyMapRef.current = {};
+      const skuCounts = {};
+      updated.forEach((r) => {
+        if (r.status !== 'found') return;
+        skuCounts[r.sku] = (skuCounts[r.sku] || 0);
+        const key = `${r.sku}_${skuCounts[r.sku]}`;
+        skuCounts[r.sku]++;
+        editedQtyMapRef.current[key] = r.quantity;
+      });
+      return updated;
+    });
+  };
 
   const handlePasteSubmit = async (e) => {
     e.preventDefault();
@@ -414,29 +489,62 @@ export default function StockOut() {
     setReturnInvoiceData(null);
     setReturnItems([]);
     try {
-      let invoiceData, items;
-      if (returnType === 'sales') {
+      if (returnSearchMode === 'invoice') {
+        let invoiceData, items;
         const res = await salesAPI.getByInvoice(returnSearch.trim());
         invoiceData = res.data.transaction;
         items = invoiceData.items || [];
+        setReturnInvoiceData({
+          ...invoiceData,
+          customer: invoiceData.customer || { name: invoiceData.customerName, phone: invoiceData.customerPhone },
+        });
+        const mappedItems = items.map((item, idx) => ({
+          key: idx,
+          productId: item.product?._id || item.product,
+          sku: item.product?.sku || item.sku || item.name || '-',
+          name: item.product?.name || item.name || '-',
+          originalQty: item.quantity,
+          returnQty: 0,
+          maxQty: item.quantity,
+          source: invoiceData.invoiceNumber || returnSearch.trim(),
+        }));
+        setReturnItems(mappedItems);
       } else {
-        const res = await stockAPI.getOutByInvoice(returnSearch.trim());
-        invoiceData = { invoiceNumber: returnSearch.trim(), items: res.data.invoice || [] };
-        items = invoiceData.items;
+        const productRes = await productAPI.getAll({ search: returnSearch.trim() });
+        const products = productRes.data.products || [];
+        const product = products.find(p => (p.sku || '').toUpperCase() === returnSearch.trim().toUpperCase()) || products[0];
+        if (!product || !product._id) { toast.error('Product not found'); return; }
+
+        const historyRes = await stockAPI.getOutHistory({ product: product._id, limit: 200 });
+        const outRecords = (historyRes.data.history || []).filter(h => h.type === 'out');
+
+        if (outRecords.length === 0) { toast.error('No stock out records found for this product'); return; }
+
+        setReturnInvoiceData({
+          invoiceNumber: 'Multiple',
+          customer: null,
+          product: { name: product.name, sku: product.sku },
+        });
+
+        const mappedItems = outRecords.map((item, idx) => ({
+          key: idx,
+          _id: item._id,
+          productId: product._id,
+          sku: product.sku,
+          name: product.name,
+          originalQty: item.quantity,
+          returnQty: 0,
+          maxQty: item.quantity,
+          source: item.invoiceNumber || '-',
+          date: item.createdAt,
+          reason: item.reason,
+        }));
+        setReturnItems(mappedItems);
       }
-      setReturnInvoiceData(invoiceData);
-      const mappedItems = items.map((item, idx) => ({
-        key: idx,
-        productId: item.product?._id || item.product,
-        sku: item.product?.sku || '-',
-        name: item.product?.name || '-',
-        originalQty: item.quantity,
-        returnQty: 0,
-        maxQty: item.quantity,
-      }));
-      setReturnItems(mappedItems);
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Invoice not found');
+      toast.error(error.response?.data?.message || 'Record not found');
+      setReturnItems([]);
+      setReturnInvoiceData(null);
     } finally {
       setReturnSearchLoading(false);
     }
@@ -448,8 +556,43 @@ export default function StockOut() {
     ));
   };
 
+  const addToReturnCart = () => {
+    const selected = returnItems.filter(i => i.returnQty > 0);
+    if (selected.length === 0) { toast.error('Enter return quantity first'); return; }
+    setReturnCart(prev => {
+      const merged = [...prev];
+      for (const item of selected) {
+        const existing = merged.find(m => m.sku === item.sku && m.source === item.source);
+        if (existing) {
+          existing.returnQty += item.returnQty;
+        } else {
+          merged.push({ ...item });
+        }
+      }
+      return merged;
+    });
+    setReturnItems([]);
+    setReturnSearch('');
+    setReturnInvoiceData(null);
+    toast.success(`${selected.length} item(s) added to return list`);
+  };
+
+  const updateCartQty = (index, qty) => {
+    const val = parseInt(qty) || 0;
+    setReturnCart(prev => prev.map((i, idx) => idx === index ? { ...i, returnQty: Math.max(0, Math.min(val, i.maxQty)) } : i));
+  };
+
+  const removeCartItem = (index) => {
+    setReturnCart(prev => prev.filter((_, idx) => idx !== index));
+  };
+
+  const clearReturnCart = () => {
+    setReturnCart([]);
+    setReturnNotes('');
+  };
+
   const handleReturnSubmit = async () => {
-    const itemsToReturn = returnItems.filter(i => i.returnQty > 0);
+    const itemsToReturn = returnCart.filter(i => i.returnQty > 0);
     if (itemsToReturn.length === 0) { toast.error('Select at least one item to return'); return; }
 
     const lastRet = parseInt(localStorage.getItem('retInvoiceLast') || '0', 10);
@@ -466,17 +609,19 @@ export default function StockOut() {
           notes: returnNotes,
           invoiceNumber: invNum,
           reference: staffRef,
-          returnInvoice: returnSearch.trim(),
+          returnInvoice: item.source && item.source !== '-' ? item.source : undefined,
         });
       }
       toast.success(`${itemsToReturn.length} item(s) returned successfully`);
       showInvoiceModal(invNum, itemsToReturn.map(i => ({ productName: i.name, productSku: i.sku, quantity: i.returnQty })), 'returned');
+      setReturnCart([]);
       setReturnSearch('');
       setReturnInvoiceData(null);
       setReturnItems([]);
       setReturnNotes('');
       fetchHistory();
       fetchProducts();
+      fetchReturnsHistory();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to process return');
     } finally {
@@ -503,8 +648,32 @@ export default function StockOut() {
     return Object.values(groups).sort((a, b) => new Date(b.date) - new Date(a.date));
   }, [history]);
 
+  const groupedReturns = useMemo(() => {
+    const groups = {};
+    for (const item of returnsHistory) {
+      const key = item.invoiceNumber || item._id;
+      if (!groups[key]) {
+        groups[key] = {
+          invoiceNumber: item.invoiceNumber,
+          returnInvoice: item.returnInvoice,
+          createdBy: item.createdBy,
+          reference: item.reference,
+          notes: item.notes,
+          date: item.createdAt,
+          items: [],
+        };
+      }
+      groups[key].items.push(item);
+    }
+    return Object.values(groups).sort((a, b) => new Date(b.date) - new Date(a.date));
+  }, [returnsHistory]);
+
   const toggleInvoice = (key) => {
     setExpandedInvoices(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleReturn = (key) => {
+    setExpandedReturns(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
   const totalDeduct = selectedProducts.reduce((sum, p) => sum + (parseInt(p.quantity) || 0), 0);
@@ -583,7 +752,15 @@ export default function StockOut() {
               <CustomerInput selectedCustomer={selectedCustomer} onSelect={setSelectedCustomer} onClear={() => setSelectedCustomer(null)} onStaffRef={setStaffRef} />
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Staff Reference</label>
-                <input type="text" value={staffRef} onChange={(e) => setStaffRef(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Staff username..." />
+                <div className="relative">
+                  <select value={staffRef} onChange={(e) => setStaffRef(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none appearance-none bg-white">
+                    <option value="">Select staff...</option>
+                    {staffUsers.map(u => (
+                      <option key={u._id} value={u.username}>{u.username} ({u.role})</option>
+                    ))}
+                  </select>
+                  <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                </div>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
@@ -661,7 +838,15 @@ export default function StockOut() {
             <CustomerInput className="mb-4" selectedCustomer={selectedCustomer} onSelect={setSelectedCustomer} onClear={() => setSelectedCustomer(null)} onStaffRef={setStaffRef} />
             <div className="mb-4">
               <label className="block text-sm font-medium text-gray-700 mb-1">Staff Reference</label>
-              <input type="text" value={staffRef} onChange={(e) => setStaffRef(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Staff username..." />
+              <div className="relative">
+                <select value={staffRef} onChange={(e) => setStaffRef(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none appearance-none bg-white">
+                  <option value="">Select staff...</option>
+                  {staffUsers.map(u => (
+                    <option key={u._id} value={u.username}>{u.username} ({u.role})</option>
+                  ))}
+                </select>
+                <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+              </div>
             </div>
             <div className="bg-red-50 rounded-lg p-3 mb-4">
               <div className="flex justify-between text-sm"><span>Selected Products:</span><span className="font-medium">{selectedProducts.length}</span></div>
@@ -699,15 +884,15 @@ export default function StockOut() {
                       </tr>
                     </thead>
                     <tbody>
-                      {pasteRows.map(row => (
-                        <tr key={row.sku} className={`border-t border-gray-100 ${row.status === 'not_found' ? 'bg-red-50' : ''}`}>
+                      {pasteRows.map((row, idx) => (
+                        <tr key={idx} className={`border-t border-gray-100 ${row.status === 'not_found' ? 'bg-red-50' : ''}`}>
                           <td className="px-3 py-2 font-mono text-xs">{row.sku}</td>
                           <td className="px-3 py-2">{row.status === 'found' ? <span>{row.name}</span> : <span className="text-red-500 italic">Not found</span>}</td>
                           <td className="px-3 py-2 text-right">{row.status === 'found' ? <span className={row.stock === 0 ? 'text-red-500 font-medium' : 'text-gray-600'}>{row.stock}</span> : <span className="text-gray-400">-</span>}</td>
                           <td className="px-3 py-2 text-center">
-                            {row.status === 'found' ? <input type="number" min="1" max={row.stock} value={row.quantity || ''} onChange={(e) => updatePasteRowQuantity(row.sku, e.target.value)} className="w-16 px-1 py-1 border border-gray-300 rounded text-center text-sm" placeholder="0" /> : <span className="text-gray-400">-</span>}
+                            {row.status === 'found' ? <input type="number" min="1" max={row.stock} value={row.quantity || ''} onChange={(e) => updatePasteRowQuantity(idx, e.target.value)} className="w-16 px-1 py-1 border border-gray-300 rounded text-center text-sm" placeholder="0" /> : <span className="text-gray-400">-</span>}
                           </td>
-                          <td className="px-3 py-2 text-center"><button onClick={() => removePasteRow(row.sku)} className="p-1 text-red-500 hover:bg-red-100 rounded"><Trash2 size={14} /></button></td>
+                          <td className="px-3 py-2 text-center"><button onClick={() => removePasteRow(idx)} className="p-1 text-red-500 hover:bg-red-100 rounded"><Trash2 size={14} /></button></td>
                         </tr>
                       ))}
                     </tbody>
@@ -730,7 +915,15 @@ export default function StockOut() {
             <CustomerInput className="mb-4" selectedCustomer={selectedCustomer} onSelect={setSelectedCustomer} onClear={() => setSelectedCustomer(null)} onStaffRef={setStaffRef} />
             <div className="mb-4">
               <label className="block text-sm font-medium text-gray-700 mb-1">Staff Reference</label>
-              <input type="text" value={staffRef} onChange={(e) => setStaffRef(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Staff username..." />
+              <div className="relative">
+                <select value={staffRef} onChange={(e) => setStaffRef(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none appearance-none bg-white">
+                  <option value="">Select staff...</option>
+                  {staffUsers.map(u => (
+                    <option key={u._id} value={u.username}>{u.username} ({u.role})</option>
+                  ))}
+                </select>
+                <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+              </div>
             </div>
             {pasteRows.filter(r => r.status === 'found').length > 0 && (
               <div className="bg-red-50 rounded-lg p-3 mb-4">
@@ -750,16 +943,17 @@ export default function StockOut() {
               <ArrowLeft size={20} className="text-amber-600" />Process Return
             </h2>
             <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 mb-1">Invoice Type</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Search By</label>
               <div className="flex gap-2">
-                <button onClick={() => setReturnType('sales')} className={`flex-1 py-2 rounded-lg text-sm font-medium ${returnType === 'sales' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>Sales Invoice (INV-D)</button>
-                <button onClick={() => setReturnType('stockout')} className={`flex-1 py-2 rounded-lg text-sm font-medium ${returnType === 'stockout' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>Stock Out Invoice (SO-D)</button>
+                <button onClick={() => { setReturnSearchMode('sku'); setReturnSearch(''); setReturnInvoiceData(null); setReturnItems([]); }} className={`flex-1 py-2 rounded-lg text-sm font-medium ${returnSearchMode === 'sku' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>Search by SKU</button>
+                <button onClick={() => { setReturnSearchMode('invoice'); setReturnSearch(''); setReturnInvoiceData(null); setReturnItems([]); }} className={`flex-1 py-2 rounded-lg text-sm font-medium ${returnSearchMode === 'invoice' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>Search by Invoice</button>
               </div>
+              <p className="text-xs text-gray-500 mt-2">Search a SKU, add it to the return list, then search the next SKU. Return multiple SKUs at once.</p>
             </div>
             <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 mb-1">Invoice Number</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{returnSearchMode === 'sku' ? 'Product SKU' : 'Invoice Number'}</label>
               <div className="flex gap-2">
-                <input type="text" value={returnSearch} onChange={(e) => setReturnSearch(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && searchReturnInvoice()} placeholder={returnType === 'sales' ? 'INV-D0001' : 'SO-D0001'} className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono" />
+                <input type="text" value={returnSearch} onChange={(e) => setReturnSearch(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && searchReturnInvoice()} placeholder={returnSearchMode === 'sku' ? 'e.g. BG-7053 / 5MM' : 'e.g. SO-D0001 or INV-D0001'} className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono" />
                 <button onClick={searchReturnInvoice} disabled={returnSearchLoading} className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2">
                   {returnSearchLoading ? 'Searching...' : <><Search size={16} /> Search</>}
                 </button>
@@ -768,27 +962,37 @@ export default function StockOut() {
             {returnInvoiceData && (
               <>
                 <div className="mb-3 p-3 bg-gray-50 rounded-lg text-sm">
-                  <div className="flex justify-between"><span className="text-gray-500">Invoice:</span><span className="font-mono font-medium">{returnInvoiceData.invoiceNumber || returnSearch}</span></div>
-                  {returnInvoiceData.customer && <div className="flex justify-between"><span className="text-gray-500">Customer:</span><span className="font-medium">{returnInvoiceData.customer.name}</span></div>}
+                  {returnSearchMode === 'sku' && returnInvoiceData.product ? (
+                    <>
+                      <div className="flex justify-between"><span className="text-gray-500">Product:</span><span className="font-medium">{returnInvoiceData.product.name}</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">SKU:</span><span className="font-mono font-medium">{returnInvoiceData.product.sku}</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">Records found:</span><span className="font-medium">{returnItems.length}</span></div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex justify-between"><span className="text-gray-500">Invoice:</span><span className="font-mono font-medium">{returnInvoiceData.invoiceNumber || returnSearch}</span></div>
+                      {returnInvoiceData.customer?.name && <div className="flex justify-between"><span className="text-gray-500">Customer:</span><span className="font-medium">{returnInvoiceData.customer.name}</span></div>}
+                    </>
+                  )}
                 </div>
                 {returnItems.length > 0 && (
                   <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Select items to return:</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">Select records to return:</label>
                     <div className="max-h-64 overflow-y-auto border border-gray-200 rounded-lg">
                       <table className="w-full text-sm">
                         <thead className="bg-gray-50 sticky top-0">
                           <tr>
-                            <th className="text-left px-3 py-2 font-medium text-gray-600">SKU</th>
-                            <th className="text-left px-3 py-2 font-medium text-gray-600">Product</th>
-                            <th className="text-center px-3 py-2 font-medium text-gray-600">Original Qty</th>
+                            <th className="text-left px-3 py-2 font-medium text-gray-600">Source</th>
+                            <th className="text-left px-3 py-2 font-medium text-gray-600">Date</th>
+                            <th className="text-center px-3 py-2 font-medium text-gray-600">Qty</th>
                             <th className="text-center px-3 py-2 font-medium text-gray-600 w-20">Return Qty</th>
                           </tr>
                         </thead>
                         <tbody>
                           {returnItems.map(item => (
                             <tr key={item.key} className="border-t border-gray-100">
-                              <td className="px-3 py-2 font-mono text-xs">{item.sku}</td>
-                              <td className="px-3 py-2">{item.name}</td>
+                              <td className="px-3 py-2 font-mono text-xs">{item.source}</td>
+                              <td className="px-3 py-2 text-xs text-gray-600">{item.date ? new Date(item.date).toLocaleDateString('en-GB') : '-'}</td>
                               <td className="px-3 py-2 text-center text-gray-600">{item.originalQty}</td>
                               <td className="px-3 py-2 text-center">
                                 <input type="number" min="0" max={item.maxQty} value={item.returnQty || ''} onChange={(e) => updateReturnQty(item.key, e.target.value)} className="w-16 px-1 py-1 border border-gray-300 rounded text-center text-sm" placeholder="0" />
@@ -798,22 +1002,69 @@ export default function StockOut() {
                         </tbody>
                       </table>
                     </div>
+                    <button onClick={addToReturnCart} className="w-full mt-2 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700">
+                      Add {returnItems.filter(i => i.returnQty > 0).length} item(s) to Return List
+                    </button>
                   </div>
                 )}
                 <div className="mb-4">
                   <label className="block text-sm font-medium text-gray-700 mb-1">Staff Reference</label>
-                  <input type="text" value={staffRef} onChange={(e) => setStaffRef(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Staff username..." />
+                  <div className="relative">
+                    <select value={staffRef} onChange={(e) => setStaffRef(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none appearance-none bg-white">
+                      <option value="">Select staff...</option>
+                      {staffUsers.map(u => (
+                        <option key={u._id} value={u.username}>{u.username} ({u.role})</option>
+                      ))}
+                    </select>
+                    <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                  </div>
                 </div>
+
+                {returnCart.length > 0 && (
+                  <div className="mb-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <label className="text-sm font-semibold text-gray-700">Return List ({returnCart.length} item{returnCart.length > 1 ? 's' : ''})</label>
+                      <button onClick={clearReturnCart} className="text-xs text-red-600 hover:text-red-700 flex items-center gap-1"><Trash2 size={14} />Clear All</button>
+                    </div>
+                    <div className="max-h-64 overflow-y-auto border border-gray-200 rounded-lg">
+                      <table className="w-full text-sm">
+                        <thead className="bg-gray-50 sticky top-0">
+                          <tr>
+                            <th className="text-left px-3 py-2 font-medium text-gray-600">SKU</th>
+                            <th className="text-left px-3 py-2 font-medium text-gray-600 w-40">Product</th>
+                            <th className="text-left px-3 py-2 font-medium text-gray-600">Source</th>
+                            <th className="text-center px-3 py-2 font-medium text-gray-600 w-20">Qty</th>
+                            <th className="text-center px-3 py-2 font-medium text-gray-600 w-10"></th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {returnCart.map((item, idx) => (
+                            <tr key={idx} className="border-t border-gray-100">
+                              <td className="px-3 py-2 font-mono text-xs">{item.sku}</td>
+                              <td className="px-3 py-2 text-xs text-gray-800 truncate">{item.name}</td>
+                              <td className="px-3 py-2 font-mono text-xs">{item.source}</td>
+                              <td className="px-3 py-2 text-center">
+                                <input type="number" min="1" max={item.maxQty} value={item.returnQty} onChange={(e) => updateCartQty(idx, e.target.value)} className="w-16 px-1 py-1 border border-gray-300 rounded text-center text-sm" />
+                              </td>
+                              <td className="px-3 py-2 text-center"><button onClick={() => removeCartItem(idx)} className="p-1 text-red-500 hover:bg-red-100 rounded"><Trash2 size={14} /></button></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
                 <div className="mb-4">
                   <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
                   <textarea value={returnNotes} onChange={(e) => setReturnNotes(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" rows={2} placeholder="Reason for return..." />
                 </div>
                 <div className="bg-amber-50 rounded-lg p-3 mb-4">
-                  <div className="flex justify-between text-sm"><span>Items to return:</span><span className="font-medium">{returnItems.filter(i => i.returnQty > 0).length}</span></div>
-                  <div className="flex justify-between text-sm"><span>Total return quantity:</span><span className="font-medium">{returnItems.reduce((s, i) => s + i.returnQty, 0)}</span></div>
+                  <div className="flex justify-between text-sm"><span>Items to return:</span><span className="font-medium">{returnCart.reduce((s, i) => s + (i.returnQty > 0 ? 1 : 0), 0)}</span></div>
+                  <div className="flex justify-between text-sm"><span>Total return quantity:</span><span className="font-medium">{returnCart.reduce((s, i) => s + i.returnQty, 0)}</span></div>
                 </div>
-                <button onClick={handleReturnSubmit} disabled={submitting || returnItems.filter(i => i.returnQty > 0).length === 0} className="w-full py-3 bg-amber-600 text-white rounded-lg font-medium hover:bg-amber-700 disabled:opacity-50">
-                  {submitting ? 'Processing...' : 'Process Return'}
+                <button onClick={handleReturnSubmit} disabled={submitting || returnCart.filter(i => i.returnQty > 0).length === 0} className="w-full py-3 bg-amber-600 text-white rounded-lg font-medium hover:bg-amber-700 disabled:opacity-50">
+                  {submitting ? 'Processing...' : `Process Return (${returnCart.reduce((s, i) => s + i.returnQty, 0)} qty)`}
                 </button>
               </>
             )}
@@ -882,6 +1133,64 @@ export default function StockOut() {
             </div>
           ) : (
             <p className="text-gray-500 text-center py-8">No stock out history</p>
+          )}
+        </div>
+
+        <div className="bg-white rounded-xl shadow p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold text-gray-800 flex items-center gap-2">
+              <RotateCcw size={18} className="text-amber-600" /> Return History
+              <span className="text-xs font-normal text-gray-400">({groupedReturns.reduce((s, g) => s + g.items.length, 0)} items)</span>
+            </h2>
+          </div>
+          {groupedReturns.length > 0 ? (
+            <div className="space-y-2 max-h-[500px] overflow-y-auto">
+              {groupedReturns.map((group) => {
+                const key = group.invoiceNumber || group.items[0]?._id;
+                const expanded = expandedReturns[key];
+                const totalQty = group.items.reduce((s, i) => s + i.quantity, 0);
+                const returnInv = group.items[0]?.returnInvoice;
+                return (
+                  <div key={key} className="border border-amber-300 rounded-lg overflow-hidden bg-amber-50/50">
+                    <button onClick={() => toggleReturn(key)} className="w-full flex items-center justify-between p-3 hover:bg-amber-50 text-left">
+                      <div className="flex items-center gap-3">
+                        {expanded ? <ChevronDown size={16} className="text-amber-400" /> : <ChevronRight size={16} className="text-amber-400" />}
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold bg-amber-100 text-amber-700 px-2 py-0.5 rounded">RETURN</span>
+                            {group.invoiceNumber && <span className="text-xs font-mono bg-gray-100 px-2 py-0.5 rounded">{group.invoiceNumber}</span>}
+                            <span className="text-sm font-medium text-gray-800">{group.items.length} item{group.items.length > 1 ? 's' : ''}</span>
+                            <span className="text-sm font-semibold text-amber-600">+{totalQty}</span>
+                          </div>
+                          <div className="flex items-center gap-2 text-xs text-gray-500 mt-0.5">
+                            {group.reference && <span className="text-blue-600 font-medium">@{group.reference}</span>}
+                            <span>{formatDateTime(group.date)}</span>
+                            {returnInv && <span className="text-amber-600 font-medium">From: {returnInv}</span>}
+                          </div>
+                        </div>
+                      </div>
+                    </button>
+                    {expanded && (
+                      <div className="border-t border-amber-200 px-3 py-2 bg-amber-50">
+                        {group.items.map(item => (
+                          <div key={item._id} className="flex items-center justify-between py-1.5 text-sm">
+                            <div>
+                              <span className="font-mono text-xs text-gray-500 mr-2">{item.product?.sku}</span>
+                              <span className="text-gray-800">{item.product?.name}</span>
+                              {item.notes && <span className="text-xs text-gray-400 ml-2">({item.notes})</span>}
+                            </div>
+                            <span className="font-semibold text-amber-600">+{item.quantity}</span>
+                          </div>
+                        ))}
+                        {group.notes && <p className="text-xs text-gray-500 mt-1 pt-1 border-t border-amber-200">Notes: {group.notes}</p>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-gray-500 text-center py-8">No return history</p>
           )}
         </div>
       </div>

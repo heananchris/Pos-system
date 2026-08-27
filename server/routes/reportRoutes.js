@@ -9,7 +9,8 @@ import {
   getHourlyReport,
   getCashierReport,
   getCustomerReport,
-  getStockReport
+  getStockReport,
+  getStockStats
 } from '../controllers/reportController.js';
 import { protect } from '../middleware/auth.js';
 
@@ -25,5 +26,6 @@ router.get('/hourly', protect, getHourlyReport);
 router.get('/cashiers', protect, getCashierReport);
 router.get('/customers', protect, getCustomerReport);
 router.get('/stock', protect, getStockReport);
+router.get('/stock-stats', protect, getStockStats);
 
 export default router;

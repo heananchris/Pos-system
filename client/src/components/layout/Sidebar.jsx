@@ -21,6 +21,7 @@ import {
   ClipboardList,
   ChevronDown,
   FolderOpen,
+  BarChart2,
 } from 'lucide-react';
 
 export default function Sidebar({ isOpen, setIsOpen }) {
@@ -60,6 +61,7 @@ export default function Sidebar({ isOpen, setIsOpen }) {
     { path: '/customers', icon: UserPlus, key: 'sidebar.clients' },
     { path: '/reports', icon: BarChart3, key: 'sidebar.reports' },
     { path: '/stock-report', icon: ClipboardList, key: 'sidebar.stockReport' },
+    { path: '/stock-statistics', icon: BarChart2, key: 'sidebar.stockStatistics' },
     { path: '/returns', icon: BarChart3, key: 'sidebar.returns' },
     { path: '/staff', icon: Users, key: 'sidebar.staff' },
   ];

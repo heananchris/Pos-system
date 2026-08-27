@@ -178,6 +178,30 @@ export const getStockOutHistory = async (req: Request, res: Response): Promise<v
   }
 };
 
+export const getReturnsHistory = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { startDate, endDate, limit = 200 } = req.query;
+
+    const query: Record<string, unknown> = { type: 'in', reason: 'returned' };
+    if (startDate || endDate) {
+      query.createdAt = {};
+      if (startDate) (query.createdAt as Record<string, Date>).$gte = new Date(startDate as string);
+      if (endDate) (query.createdAt as Record<string, Date>).$lte = new Date(endDate as string);
+    }
+
+    const history = await Inventory.find(query)
+      .populate('product', 'name sku')
+      .populate('createdBy', 'username')
+      .populate('customer', 'name phone')
+      .sort({ createdAt: -1 })
+      .limit(parseInt(limit as string));
+
+    res.json({ success: true, history });
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error: (error as Error).message });
+  }
+};
+
 export const getStockInByInvoice = async (req: Request, res: Response): Promise<void> => {
   try {
     const { invoiceNumber } = req.params;
